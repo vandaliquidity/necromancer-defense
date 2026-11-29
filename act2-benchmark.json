@@ -9,30 +9,30 @@
   ],
   "start": {
     "allies": 220,
-    "mobileEnemies": 140,
-    "structures": 57
+    "mobileEnemies": 300,
+    "structures": 92
   },
   "end": {
     "allies": 220,
-    "mobileEnemies": 137
+    "mobileEnemies": 284
   },
   "one": {
     "speed": 1,
     "samples": 48,
-    "meanUpdateMs": 3.9770833353201547,
-    "meanRenderMs": 24.75,
-    "meanFrameWorkMs": 28.727083335320156,
-    "medianFrameWorkMs": 28.299999952316284,
-    "p95FrameWorkMs": 36.5
+    "meanUpdateMs": 9.281250009934107,
+    "meanRenderMs": 66.352083320419,
+    "meanFrameWorkMs": 75.6333333303531,
+    "medianFrameWorkMs": 74.79999995231628,
+    "p95FrameWorkMs": 89.39999985694885
   },
   "three": {
     "speed": 3,
     "samples": 48,
-    "meanUpdateMs": 38.083333333333336,
-    "meanRenderMs": 36.89166667064031,
-    "meanFrameWorkMs": 74.97500000397365,
-    "medianFrameWorkMs": 58.699999928474426,
-    "p95FrameWorkMs": 178.30000007152557
+    "meanUpdateMs": 38.23541664083799,
+    "meanRenderMs": 109.4812500278155,
+    "meanFrameWorkMs": 147.7166666686535,
+    "medianFrameWorkMs": 139.90000009536743,
+    "p95FrameWorkMs": 268.89999985694885
   },
-  "routeCacheSize": 69
+  "routeCacheSize": 51
 }

@@ -4,7 +4,7 @@
 (() => {
   const VERSION = 1;
   const MAJOR = 13, FIRST_GENERAL = 16, LAST_GENERAL = 20;
-  const LIMITS = { army: 220, barracks: 60, machines: 4, enemies: 140, detachment: 20 };
+  const LIMITS = { army: 220, barracks: 60, machines: 4, enemies: 300, detachment: 20 };
   const WELL_SITES = [[33,65,1],[49,43,2],[52,85,2],[78,64,3],[96,34,3],[104,94,4],[113,45,4]];
   const LANDMARKS = [
     {tx:41,ty:58,name:'Fallen Convoy',kind:'convoy',guards:16},
@@ -222,6 +222,8 @@
   }
   BOSSES.siege_general={name:'Enemy General',hp:16000,speed:.45,dmg:115,armor:18,bounty:0,size:3,cd:1.8};
   ZCOL.siege_general=ZCOL.gravelord;
+  BOSSES.siege_wagon={name:'Bone Supply Wagon',hp:2400,speed:1,dmg:0,armor:10,bounty:0,size:2,cd:3};
+  ZCOL.siege_wagon=ZCOL.gravelord;
   function occupy(z) {
     for(let y=z.ty;y<z.ty+z.size;y++)for(let x=z.tx;x<z.tx+z.size;x++) {
       const t=I(x,y); bAt[t]={kind:'b',type:'wall',tx:z.tx,ty:z.ty,size:z.size,x:z.x,y:z.y,lvl:0,hp:z.hp,maxHp:z.maxHp,alive:true,siegeEnemy:z};
@@ -394,6 +396,56 @@
     }
   }
 
+  // Six finite shipments per map; cargo and escorts are drawn from the existing reserve.
+  function initialiseMapLife(){
+    const s=G.siege;s.caravans||=[];s.caravanClock??=35;s.shipmentsSent??=0;s.scars||=[];
+  }
+  function dispatchCaravan(){
+    const s=G.siege;initialiseMapLife();
+    if(s.won||!s.crypt?.alive||!s.heart?.alive||s.shipmentsSent>=6||s.reserve<10||activeEnemies()>LIMITS.enemies-5||s.caravans.filter(c=>c.status==='travelling').length>=2)return null;
+    const sources=(s.encampments||[]).filter(c=>!c.cleared&&(c.shipments||0)<1&&c.x<115*T&&zombies.some(z=>z.alive&&z.encampmentId===c.id&&z.siegeStructure==='outpost')&&!units.some(u=>!u.dead&&dist(u.x,u.y,c.x,c.y)<220));
+    const source=sources[(s.shipmentsSent+s.mission)%sources.length];if(!source)return null;
+    const p=freePoint(source.x-50,source.y+80);if(!p)return null;
+    const id=++s.shipmentsSent,wagon=spawnZombie('siege_wagon',p.x,p.y),route=[[p.x,p.y]];
+    for(const [x,y]of [[62,59],[79,65],[100,65],[119,64]])if(x*T>source.x+T)route.push([x*T,y*T]);
+    Object.assign(wagon,{siegeWagon:true,boss:false,caravanId:id,caravanWaypoint:1,spd:52,r:21,hp:2400*(1+s.mission*.18),maxHp:2400*(1+s.mission*.18),dmg:0});
+    const c={id,sourceId:source.id,status:'travelling',wagon,escorts:[],route,cargo:6,seen:false,created:G.time};
+    s.caravans.push(c);s.reserve-=6;source.shipments=(source.shipments||0)+1;
+    for(let k=0;k<4;k++){
+      const z=guard(k===0?'spitter':k===1?'fatTank':mission().mix[k%mission().mix.length],p.x+(k%2?60:-60),p.y+(k<2?-45:45),p.x,p.y,'escort');
+      if(z){Object.assign(z,{caravanId:id,escortSlot:k,defender:false});fortifyGuard(z);c.escorts.push(z);s.reserve--;}
+    }
+    return c;
+  }
+  function finishCaravan(c,intercepted){
+    if(!c||c.status!=='travelling')return;
+    const s=G.siege,wagon=c.wagon;c.status=intercepted?'intercepted':'delivered';
+    if(intercepted){
+      recordScar('wagon',wagon);G.gold+=180+s.mission*40;G.souls+=8;G.kills++;giveXP(100);
+      s.reinforce=Math.max(s.reinforce,24);s.sortie=Math.max(s.sortie,18);s.lastAction='Supply caravan lost; reinforcements delayed';
+      ftext(wagon.x,wagon.y-45,`+${180+s.mission*40}g · +8 souls`,'#e9ca79',true);
+      notify('Supply caravan destroyed. Enemy reinforcement supplies lost.');burst(wagon.x,wagon.y,16,'rgba(155,130,100,1)',70,.6,3);
+    }else{
+      s.reserve+=c.cargo;if(c.seen)notify('An enemy supply caravan reached the fortress.');
+    }
+    wagon.alive=false;
+    for(const z of c.escorts)if(z.alive){
+      z.task='guard';z.caravanId=null;z.homeX=intercepted?z.x:119*T;z.homeY=intercepted?z.y:(61+z.escortSlot*2)*T;
+    }
+    // Completed records retain no dead entity graph or circular target references.
+    c.wagon=null;c.escorts=[];
+  }
+  function caravanTick(dt){
+    initialiseMapLife();const s=G.siege;s.caravanClock-=dt;
+    if(s.caravanClock<=0){s.caravanClock=75;dispatchCaravan();}
+    for(const c of s.caravans)if(c.status==='travelling'&&c.wagon?.alive){
+      c.escorts=c.escorts.filter(z=>z.alive);
+      const w=c.wagon;
+      if(!c.seen&&visAt(w.x,w.y)){c.seen=true;notify('Enemy supply caravan spotted. Destroy the wagon to deny reinforcements.');}
+      const last=c.route[c.route.length-1];if(w.caravanWaypoint>=c.route.length||dist(w.x,w.y,last[0],last[1])<50)finishCaravan(c,false);
+    }
+  }
+
   if(ACT2) {
     old.genMap=genMap;
     genMap=function() {
@@ -403,6 +455,86 @@
   }
   // Landmarks and roads are baked once into the terrain, including on save regeneration.
   // Scenery remains traversable so it cannot silently block a siege route or well.
+  const REGIONS=[
+    {name:'Forsaken Village',x:49,y:53,rx:22,ry:20,color:'#79624d'},
+    {name:'Corpsewater Marsh',x:73,y:88,rx:25,ry:20,color:'#3e665b'},
+    {name:'Cathedral of Ash',x:94,y:38,rx:23,ry:21,color:'#66516c'},
+    {name:'Royal Burial Grounds',x:137,y:65,rx:25,ry:30,color:'#61545a'}
+  ];
+  function paintRegions(g){
+    for(const r of REGIONS){
+      g.save();g.translate(r.x*T,r.y*T);g.scale(r.rx*T,r.ry*T);
+      const wash=g.createRadialGradient(0,0,.1,0,0,1);wash.addColorStop(0,r.color+'b0');wash.addColorStop(.65,r.color+'65');wash.addColorStop(1,r.color+'00');
+      g.fillStyle=wash;g.fillRect(-1,-1,2,2);g.restore();
+    }
+    // Ground pools, rushes and bone islands are baked; they do not add path obstacles.
+    for(let k=0;k<38;k++){
+      const x=rand(55,91)*T,y=rand(75,104)*T,rx=rand(24,85),ry=rand(10,30);
+      g.fillStyle='#203f3d55';g.beginPath();g.ellipse(x,y,rx,ry,rand(-.3,.3),0,7);g.fill();
+      g.strokeStyle='#81978850';g.lineWidth=2;g.beginPath();g.ellipse(x,y-2,rx*.65,ry*.6,0,.2,2.8);g.stroke();
+      g.strokeStyle='#83856b';g.lineWidth=1.5;
+      for(let j=0;j<6;j++){const px=x+rand(-rx,rx),py=y+rand(-ry,ry);g.beginPath();g.moveTo(px,py);g.lineTo(px+rand(-5,5),py-rand(8,18));g.stroke();}
+    }
+    const house=(x,y,s)=>{
+      g.fillStyle='#24232d55';g.beginPath();g.ellipse(x+10,y+18,58*s,25*s,0,0,7);g.fill();
+      g.fillStyle='#665951';g.fillRect(x-35*s,y-28*s,70*s,49*s);g.fillStyle='#3c353a';g.fillRect(x+5*s,y-28*s,30*s,49*s);
+      g.fillStyle='#49404a';g.beginPath();g.moveTo(x-45*s,y-28*s);g.lineTo(x-10*s,y-63*s);g.lineTo(x+44*s,y-29*s);g.lineTo(x+3*s,y-35*s);g.lineTo(x-7*s,y-19*s);g.closePath();g.fill();
+      g.strokeStyle='#b0a18a';g.lineWidth=3;g.beginPath();g.moveTo(x-41*s,y-29*s);g.lineTo(x-10*s,y-61*s);g.lineTo(x+40*s,y-29*s);g.stroke();
+      g.fillStyle='#17171c';g.fillRect(x-11*s,y-6*s,16*s,28*s);g.fillRect(x+17*s,y-14*s,10*s,12*s);
+      g.fillStyle='#9a8c79';for(let j=0;j<7;j++)g.fillRect(x+rand(-48,48)*s,y+rand(18,32)*s,rand(3,9)*s,3*s);
+    };
+    for(const [x,y,s]of [[40,48,1.3],[45,50,1],[55,54,1.2],[57,60,1],[47,60,.9],[60,49,1.25]])house(x*T,y*T,s);
+    // A broken nave and freestanding arches give the cathedral a large readable silhouette.
+    const cx=89*T,cy=31*T;
+    g.fillStyle='#36333e55';g.fillRect(cx-130,cy-65,260,165);
+    for(let j=0;j<4;j++){
+      const x=cx-100+j*65;g.fillStyle='#76707a';g.fillRect(x-8,cy-52,16,135);
+      g.strokeStyle='#a9a0a0';g.lineWidth=9;g.beginPath();g.moveTo(x,cy-42);g.quadraticCurveTo(x+30,cy-107,x+60,cy-42);g.stroke();
+      g.fillStyle='#34303b';g.fillRect(x-5,cy-42,7,120);
+    }
+    g.strokeStyle='#91848b';g.lineWidth=12;g.beginPath();g.moveTo(cx-130,cy+100);g.lineTo(cx-130,cy-85);g.lineTo(cx-62,cy-85);g.moveTo(cx+140,cy+100);g.lineTo(cx+140,cy-65);g.stroke();
+    for(const side of [-1,1])for(let k=0;k<8;k++){
+      const x=(129+k*2.5)*T,y=(side<0?44:86)*T;
+      g.fillStyle='#39313e55';g.beginPath();g.ellipse(x+8,y+9,25,12,0,0,7);g.fill();
+      g.fillStyle='#827b7e';g.fillRect(x-12,y-40,24,46);g.fillStyle='#bab0a2';g.fillRect(x-16,y-46,32,8);
+      g.strokeStyle='#b8a78a';g.lineWidth=3;g.beginPath();g.moveTo(x+18,y-5);g.lineTo(x+18,y-75);g.stroke();
+      g.fillStyle='#713b51';g.beginPath();g.moveTo(x+19,y-75);g.lineTo(x+46,y-69);g.lineTo(x+40,y-39);g.lineTo(x+20,y-45);g.fill();
+    }
+    // Royal tomb rows continue along the outer eastern flank of the fortress.
+    for(let row=0;row<5;row++)for(let col=0;col<3;col++){
+      const x=(151+col*3)*T,y=(56+row*4)*T;
+      g.fillStyle='#2c273b55';g.beginPath();g.ellipse(x+8,y+12,30,16,0,0,7);g.fill();
+      g.fillStyle='#5c5664';g.fillRect(x-23,y-10,46,28);g.fillStyle='#a39b99';g.fillRect(x-26,y-17,52,22);
+      g.strokeStyle='#beb19b';g.lineWidth=2;g.strokeRect(x-24,y-15,48,18);
+      g.fillStyle='#696172';g.fillRect(x-2,y-13,4,14);g.fillRect(x-8,y-9,16,3);
+      g.fillStyle='#80717b';g.beginPath();g.moveTo(x-24,y-24);g.lineTo(x,y-34);g.lineTo(x+24,y-24);g.lineTo(x+24,y-17);g.lineTo(x-24,y-17);g.fill();
+    }
+  }
+  function paintScar(g,scar){
+    const {x,y,size,kind}=scar,r=size*T*.55;
+    g.save();g.translate(x,y);
+    g.fillStyle='#211b2580';g.beginPath();g.ellipse(0,6,r+14,r*.45+8,0,0,7);g.fill();
+    const metal=kind==='machine'||kind==='wagon';
+    for(let k=0;k<14;k++){
+      const a=k*2.39996,rr=(.25+(k%5)/6)*r,px=Math.cos(a)*rr,py=Math.sin(a)*rr*.55;
+      g.fillStyle=k%3===0?'#b1a18a':metal?'#4e4246':'#656069';g.save();g.translate(px,py);g.rotate(a);g.fillRect(-7,-4,8+(k%4)*4,5+(k%3)*3);g.restore();
+    }
+    if(metal){g.strokeStyle='#312c36';g.lineWidth=6;for(const side of [-1,1]){g.beginPath();g.ellipse(side*r*.65,2,9,15,0,0,7);g.stroke();}g.strokeStyle='#91816a';g.lineWidth=4;g.beginPath();g.moveTo(-r*.5,-9);g.lineTo(r*.25,7);g.lineTo(r*.55,-13);g.stroke();}
+    else{g.fillStyle='#8c8279';g.fillRect(-r*.6,-12,r*.35,18);g.fillRect(r*.32,-9,r*.3,12);}
+    g.restore();
+  }
+  function paintScars(){
+    if(!liveSiege())return;
+    for(const scar of G.siege.scars||[])paintScar(tg,scar);
+    miniTerr.getContext('2d').drawImage(terr,0,0,240,182);
+  }
+  function recordScar(kind,obj){
+    if(!liveSiege())return;
+    const scars=G.siege.scars||=[],x=Math.round(obj.x),y=Math.round(obj.y);
+    if(scars.length>=200||scars.some(s=>s.kind===kind&&s.x===x&&s.y===y))return;
+    const scar={kind,x,y,size:obj.size||2};scars.push(scar);paintScar(tg,scar);
+    const g=miniTerr.getContext('2d');g.save();g.scale(240/WPX,182/HPX);paintScar(g,scar);g.restore();
+  }
   function paintCampaignTerrain(){
     const g=tg;
     const prop=(sheet,tag,x,y,scale)=>{
@@ -454,6 +586,7 @@
       g.strokeStyle='#c5b79d';g.lineWidth=3*s;g.beginPath();g.moveTo(-24*s,-20*s);g.lineTo(23*s,-20*s);g.stroke();g.restore();
     };
     g.save();
+    paintRegions(g);
     road([[22,66],[34,66],[41,58],[62,59],[79,65],[100,65],[119,64],[124,64]],42);
     road([[34,66],[42,48],[50,44]]);road([[41,58],[46,76],[53,86]]);
     road([[62,59],[64,76],[53,86]]);road([[79,65],[86,47],[97,35]]);
@@ -479,12 +612,15 @@
       g.font='bold 17px Georgia';g.textAlign='center';g.lineWidth=4;g.strokeStyle='#393642aa';g.strokeText(l.name,x,y+115);g.fillStyle='#d2c9b6';g.fillText(l.name,x,y+115);
     }
     for(const [tx,ty]of WELL_SITES){for(let k=0;k<5;k++)grave((tx+1)*T+Math.cos(k*1.26)*145,(ty+1)*T+Math.sin(k*1.26)*130,.85);}
+    g.font='italic 18px Georgia';g.textAlign='center';g.strokeStyle='#28232c99';g.lineWidth=4;g.fillStyle='#c8bfad';
+    for(const r of REGIONS){const x=r.x*T,y=(r.y+r.ry*.65)*T;g.strokeText(r.name,x,y);g.fillText(r.name,x,y);}
     g.restore();
   }
   old.renderTerrain=renderTerrain;
   renderTerrain=function(){
     old.renderTerrain();
     if(ACT2&&G.campaignTerrain){withSeed((G.mseed||0)^0x51e9e,paintCampaignTerrain);miniTerr.getContext('2d').drawImage(terr,0,0,240,182);}
+    paintScars();
   };
   old.resetState=resetState;
   resetState=function() {old.resetState(); G.act=ACT2?2:1; G.siege=null; G.groups={}; G.a2carry=null;G.campaignTerrain=false;targetMode=null; routes.clear(); nextId=1;};
@@ -514,7 +650,7 @@
       u.hp=u.maxHp; u.order={type:'guard',x:u.x,y:u.y}; u.rise=0; if(general(u))initialiseGeneral(u);
       if(u.utype==='rboss'){u.abT=1.5;u.gT=4;}
     });
-    makeBattlefield(); G.a2carry=null; G.caps=[]; G.pitsTotal=0; G.deadPits=[]; G.pitsDone=false;
+    makeBattlefield();initialiseMapLife(); G.a2carry=null; G.caps=[]; G.pitsTotal=0; G.deadPits=[]; G.pitsDone=false;
     const barracks=placeBuilding('barracks',tx-4,ty+1,true), workshop=placeBuilding('workshop',tx+5,ty+1,true);
     barracks.built=workshop.built=1; barracks.queue=[]; workshop.queue=[];
     buildShop(shopTier()); G.shopTier=shopTier(); setSel([h]); updateVision(); centerOn(G.base.x,G.base.y);
@@ -734,6 +870,7 @@
   unitAt=function(w){const aboard=units.filter(u=>!u.host);const all=units;try{units=aboard;return old.unitAt(w);}finally{units=all;}};
   old.killU=killU;
   killU=function(u) {
+    if(!u.dead&&u.engine)recordScar('machine',u);
     if(u.engine){unload(u);for(const p of u.passengers||[])delete p.host;}
     if(u.host)u.host.passengers=u.host.passengers.filter(v=>v!==u);
     for(const v of squad(u)){v.commander=null;v.source='orphan';v.order={type:'guard',x:v.x,y:v.y};}
@@ -792,6 +929,12 @@
     if(z.rise>0)return;
     if(z.stunT>0){z.stunT-=dt;return;}
     if(z.slowT>0)z.slowT-=dt;
+    if(z.siegeWagon){
+      const c=G.siege.caravans?.find(c=>c.id===z.caravanId&&c.status==='travelling');if(!c)return;
+      const p=c.route[z.caravanWaypoint];if(!p)return;
+      if(dist(z.x,z.y,p[0],p[1])<42){z.caravanWaypoint++;return;}
+      enemyMove(z,{x:p[0],y:p[1]},dt);return;
+    }
     if(z.siegeStructure){
       if(z.weaponRange&&z.cd<=0){const t=nearestU(z.x,z.y,z.weaponRange);if(t){z.cd=z.weaponRate||2.6;hostileShot(z,t);}}
       return;
@@ -804,6 +947,16 @@
       if(t){const d=dist(z.x,z.y,t.x,t.y);if(d<190){const p=point(z.x+(z.x-t.x)/(d||1)*100,z.y+(z.y-t.y)/(d||1)*100);enemyMove(z,p,dt);}if(d<330&&z.cd<=0){z.cd=2;hostileShot(z,t);}}
       else if(dist(z.x,z.y,z.homeX,z.homeY)>40)enemyMove(z,{x:z.homeX,y:z.homeY},dt);
       return;
+    }
+    if(z.task==='escort'){
+      const c=G.siege.caravans?.find(c=>c.id===z.caravanId&&c.status==='travelling'),w=c?.wagon;
+      if(w?.alive){
+        z.homeX=w.x;z.homeY=w.y;
+        if(!z.siegeTarget||dist(z.siegeTarget.x,z.siegeTarget.y,w.x,w.y)>310){
+          const p=point(w.x+(z.escortSlot%2?58:-58),w.y+(z.escortSlot<2?-48:48));
+          if(dist(z.x,z.y,p.x,p.y)>32)enemyMove(z,p,dt);return;
+        }
+      }else{z.task='guard';z.caravanId=null;}
     }
     const t=z.siegeTarget;
     if(t&&(z.task==='raid'||dist(t.x,t.y,z.homeX,z.homeY)<(z.encampmentId?600:390))){
@@ -839,12 +992,14 @@
   old.killZ=killZ;
   killZ=function(z,src) {
     if(!liveSiege())return old.killZ(z,src);
+    if(!z.alive)return;
     const s=G.siege;
+    if(z.siegeWagon){finishCaravan(s.caravans.find(c=>c.id===z.caravanId),true);return;}
     if(z.siegeGeneral||z.siegeStructure){
       if(!z.alive)return;z.alive=false;G.kills++;
       const objectiveXP=z.encampmentId?(z.siegeStructure==='outpost'?400:60):z.siegeGeneral?2500:z.siegeStructure==='heart'?1800:z.siegeStructure==='wall'?450:900;
       for(const u of units)if(!u.dead&&!u.unranked&&!u.temp&&(u.rank||0)>=MAJOR&&dist(u.x,u.y,z.x,z.y)<800)giveMinionXP(u,objectiveXP);
-      if(z.siegeStructure){clearOccupancy(z);G.gold+=z.siegeStructure==='wall'?15:100;
+      if(z.siegeStructure){recordScar('structure',z);clearOccupancy(z);G.gold+=z.siegeStructure==='wall'?15:100;
         if(z.siegeStructure==='gate'||z.siegeStructure==='wall'){
           if(!s.breached){
             s.breached=true;s.sortie=0;
@@ -879,7 +1034,7 @@
   v5Tick=function(dt) {
     if(!liveSiege())return old.v5Tick(dt);
     const s=G.siege;if(s.won)return;
-    harvTick(dt);encampmentTick(dt);if(typeof v5SkillTick==='function')v5SkillTick(dt);
+    harvTick(dt);encampmentTick(dt);caravanTick(dt);if(typeof v5SkillTick==='function')v5SkillTick(dt);
     for(const b of buildings)if(b.alive&&b.type==='harvester'&&b.built>=1){
       const w=G.wells[b.wi];if(w?.amt>0){s.soulFraction=(s.soulFraction||0)+w.soulRate*dt*powerEff();const n=Math.floor(s.soulFraction);if(n){G.souls+=n;s.soulFraction-=n;}}
     }
@@ -910,7 +1065,7 @@
   old.placeBuilding=placeBuilding;
   placeBuilding=function(...args){const b=old.placeBuilding(...args);invalidateRoutes();return b;};
   old.destroyBuilding=destroyBuilding;
-  destroyBuilding=function(b){old.destroyBuilding(b);invalidateRoutes();};
+  destroyBuilding=function(b){if(b.alive)recordScar('structure',b);old.destroyBuilding(b);invalidateRoutes();};
 
   function completeSiege() {
     const s=G.siege;if(s.won||G.mode!=='play'||!G.base?.alive)return;
@@ -1029,7 +1184,31 @@
     return old.render();
   };
   old.drawZombie=drawZombie;
+  const wagonSprites=new Map();
+  function drawSupplyWagon(z){
+    const direction=((Math.round((z.face||0)/(Math.PI/4))%8)+8)%8;
+    let sprite=wagonSprites.get(direction);
+    if(!sprite){
+      sprite=mkCanvas(128,112);const g=sprite.getContext('2d');g.translate(64,70);
+      g.fillStyle='#15131d66';g.beginPath();g.ellipse(0,8,45,20,0,0,7);g.fill();
+      g.save();g.scale(1,.7);g.rotate(direction*Math.PI/4);
+      g.strokeStyle='#a99778';g.lineWidth=4;g.beginPath();g.moveTo(28,-12);g.lineTo(51,-12);g.moveTo(28,12);g.lineTo(51,12);g.stroke();
+      for(const side of [-1,1])for(const x of [-24,24]){g.fillStyle='#282430';g.fillRect(x-7,side*24-7,14,14);g.strokeStyle='#a08e73';g.lineWidth=2;g.strokeRect(x-7,side*24-7,14,14);}
+      g.fillStyle='#55434b';g.fillRect(-33,-23,66,46);g.strokeStyle='#b2a186';g.lineWidth=3;g.strokeRect(-33,-23,66,46);
+      for(let k=0;k<6;k++){g.strokeStyle=k%2?'#c1b398':'#93816e';g.lineWidth=4;g.beginPath();g.moveTo(-25+k*9,-17);g.lineTo(-22+k*9,17);g.stroke();}
+      g.fillStyle='#35303b';g.fillRect(-16,-15,30,30);g.strokeStyle='#c0b39e';g.lineWidth=4;g.beginPath();g.moveTo(-12,-9);g.lineTo(10,9);g.moveTo(-12,9);g.lineTo(10,-9);g.stroke();
+      g.fillStyle='#b5a78c';g.beginPath();g.arc(-1,-2,9,0,7);g.fill();g.fillStyle='#332a3c';g.fillRect(-7,-4,4,4);g.fillRect(2,-4,4,4);
+      g.restore();g.strokeStyle='#b7a17c';g.lineWidth=3;g.beginPath();g.moveTo(-22,-10);g.lineTo(-22,-50);g.stroke();
+      g.fillStyle='#783749';g.beginPath();g.moveTo(-21,-51);g.lineTo(5,-45);g.lineTo(-2,-30);g.lineTo(-21,-35);g.fill();
+      g.fillStyle='#c294ed';g.beginPath();g.arc(23,-19,5,0,7);g.fill();wagonSprites.set(direction,sprite);
+    }
+    ctx.drawImage(sprite,z.x-64,z.y-70);
+    if(z.flash>0){ctx.fillStyle='#ffffff44';ctx.beginPath();ctx.ellipse(z.x,z.y-8,31,18,0,0,7);ctx.fill();}
+  }
+  old.zTop=zTop;
+  zTop=function(z){return z.siegeWagon?55:old.zTop(z);};
   drawZombie=function(z,t){
+    if(z.siegeWagon){drawSupplyWagon(z);return;}
     if(z.siegeStructure){buildingArt(z.siegeStructure,z.x,z.y,z.size,true);if(z.hp<z.maxHp)bar(z.x,z.y-z.size*T*.8,55,z.hp/z.maxHp,'#d46d60',4);return;}
     if(z.siegeGeneral){
       const proxy={...z,type:mission().unit,def:{...z.def,name:z.name},boss:true};old.drawZombie(proxy,t);
@@ -1083,6 +1262,9 @@
     mg.save();mg.strokeStyle='#d5bd7a';mg.lineWidth=1;mg.strokeRect(12*T*sx,52*T*sy,18*T*sx,30*T*sy);
     mg.fillStyle='#df775f';mg.fillRect(137*T*sx-3,64*T*sy-3,6,6);
     if(liveSiege()){
+      for(const c of G.siege.caravans||[])if(c.status==='travelling'&&c.wagon?.alive&&c.wagon.vis){
+        const w=c.wagon,x=w.x*sx,y=w.y*sy;mg.fillStyle='#efc46f';mg.beginPath();mg.moveTo(x,y-4);mg.lineTo(x+4,y);mg.lineTo(x,y+4);mg.lineTo(x-4,y);mg.closePath();mg.fill();
+      }
       for(const w of G.wells){if(!explored[tileAt(w.x,w.y)])continue;const owned=buildings.some(b=>b.alive&&b.type==='harvester'&&b.wi===G.wells.indexOf(w));mg.fillStyle=owned?'#9fe36d':'#8ecce8';mg.beginPath();mg.arc(w.x*sx,w.y*sy,2.5,0,7);mg.fill();}
       for(const u of units)if(u.routeIssue&&!u.dead){const x=u.x*sx,y=u.y*sy;mg.strokeStyle='#ff5548';mg.beginPath();mg.moveTo(x-3,y-3);mg.lineTo(x+3,y+3);mg.moveTo(x+3,y-3);mg.lineTo(x-3,y+3);mg.stroke();}
       const r=G.siege.rally;if(r){mg.strokeStyle='#a9e87e';mg.beginPath();mg.moveTo(r.x*sx,r.y*sy+5);mg.lineTo(r.x*sx,r.y*sy-5);mg.lineTo(r.x*sx+5,r.y*sy-3);mg.stroke();}
@@ -1229,6 +1411,7 @@
     G.counting=false;G.emitters=[];G.maxWave=999;targetMode=null;routes.clear();
     upgradeFortress();
     initialiseEncampments();
+    initialiseMapLife();paintScars();
     for(const c of chests)pinLoot(c);
     if(!G.siege.knownStructures){
       G.siege.knownStructures={};
@@ -1239,7 +1422,7 @@
     invalidateRoutes();updateVision();refreshUI(true);
   };
   Object.assign(window.__game,{
-    siege:{VERSION,LIMITS,MISSIONS,SIGHT,LANDMARKS,LOOT_ODDS,lootRarity,encampmentTick,general,heal,queue,spawnRecruit,spawnEngine,loadPassengers,unload,commandGenerals,regroup,nextStronghold,enemyThink,refreshUI,completeSiege,
+    siege:{VERSION,LIMITS,MISSIONS,SIGHT,LANDMARKS,REGIONS,LOOT_ODDS,lootRarity,encampmentTick,dispatchCaravan,caravanTick,general,heal,queue,spawnRecruit,spawnEngine,loadPassengers,unload,commandGenerals,regroup,nextStronghold,enemyThink,refreshUI,completeSiege,
       get routeCacheSize(){return routes.size;},get topology(){return topology;}},
     act2Carry,goAct2,startGame:(...a)=>startGame(...a),maxRevived,serialize:()=>serializeGame(),loadData:d=>loadGameData(d),giveMinionXP:(...a)=>giveMinionXP(...a)
   });

@@ -35,7 +35,7 @@ const root=path.resolve(__dirname,'..');
       for(let i=0;i<4;i++){const u=api.spawnEngine(i<2?'siegeTower':'assaultTank',(117+i)*T,(64+i)*T);u.rise=0;u.order={type:'attack',target:G.siege.gate};api.loadPassengers(u);}
       const slots=[];for(let y=54;y<77;y++)for(let x=126;x<145;x++)if(!bAt[I(x,y)])slots.push({x:(x+.5)*T,y:(y+.5)*T});
       zombies=zombies.filter(z=>z.siegeStructure||z.siegeGeneral);
-      for(let i=1;i<140;i++){const p=slots[i%slots.length],z=spawnZombie(i%4===0?'spitter':'shambler',p.x,p.y,12);Object.assign(z,{siegeSoldier:true,task:'guard',homeX:p.x,homeY:p.y,orderClock:0});}
+      for(let i=1;i<api.LIMITS.enemies;i++){const p=slots[i%slots.length],z=spawnZombie(i%4===0?'spitter':'shambler',p.x,p.y,12);Object.assign(z,{siegeSoldier:true,task:'guard',homeX:p.x,homeY:p.y,orderClock:0});}
       G.siege.reserve=0;G.siege.reinforce=999;G.siege.sortie=999;
       explored.fill(1);VIS.fill(1);for(const z of zombies){z.vis=true;z.hidden=false;}
       G.fogDirty=true;centerOn(123*T,64*T);gfxSet563('medium');G.bannerT=0;$('banner').style.opacity=0;setSel([]);updateHUD();

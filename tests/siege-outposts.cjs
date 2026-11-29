@@ -36,7 +36,8 @@ const {chromium}=require('playwright');
    const wall=zombies.find(z=>z.alive&&z.encampmentId===camp.id&&z.siegeStructure==='palisade');killZ(wall,'hero');
    check(!G.siege.breached,'Destroying a field palisade does not trigger the stronghold breach');
    killZ(post,'hero');tick();check(camp.reserve===0,'Destroying the outpost stops its reserves');
-   for(const c of G.siege.encampments){G.hero.x=c.x;G.hero.y=c.y;tick();check(count()<=140,'Active enemies stay within the 140-unit limit');}
+   for(const c of G.siege.encampments){G.hero.x=c.x;G.hero.y=c.y;tick();check(count()<=api.LIMITS.enemies,'Active enemies stay within the configured limit');}
+   check(count()>140,'Several explored garrisons can now exceed the previous 140-enemy cap');
    const sample=100000;
    for(const kind of ['field','general','king']){
     const bins=[0,0,0,0];for(let i=0;i<sample;i++)bins[api.lootRarity(kind,(i+.5)/sample)]++;
