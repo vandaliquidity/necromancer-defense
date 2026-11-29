@@ -12,7 +12,7 @@ const {chromium}=require('playwright');
    check(api.REGIONS.length===4&&new Set(api.REGIONS.map(r=>r.color)).size===4,'Four regions have distinct scenery and ground palettes');
    const reserve=G.siege.reserve,c=api.dispatchCaravan();
    check(c&&c.escorts.length===4&&G.siege.reserve===reserve-10,'A wagon and four escorts use ten existing reserve troops');
-   check(c.route.length>=2&&c.route.at(-1)[0]===119*T,'Supply route ends at the fortress approach');
+   check(c.route.length>=2&&c.route.at(-1)[0]===G.siege.gate.x-(G.siege.gate.size/2+3)*T,'Supply route ends at the fortress approach');
    check(zombies.filter(z=>z.alive&&!z.siegeStructure).length<=api.LIMITS.enemies&&!c.wagon.boss,'Caravans respect the enemy cap and are not loot bosses');
    const origin={x:c.wagon.x,y:c.wagon.y};
    for(let k=0;k<60;k++){G.time+=.05;updateZombie(c.wagon,.05);for(const z of c.escorts)updateZombie(z,.05);}
@@ -41,7 +41,7 @@ const {chromium}=require('playwright');
    check(!!delivered,'Another surviving outpost can launch a finite shipment');
    const escorts=delivered.escorts.slice();delivered.wagon.caravanWaypoint=delivered.route.length;api.caravanTick(0);
    check(delivered.status==='delivered'&&G.siege.reserve===reserve1+6&&G.kills===kills&&G.gold===gold1,'Delivery returns its escrowed cargo without kill credit or player rewards');
-   check(escorts.every(z=>z.alive&&z.task==='guard'&&z.homeX===119*T),'Surviving escorts remain to defend the fortress approach');
+   check(escorts.every(z=>z.alive&&z.task==='guard'&&z.homeX===G.siege.gate.x-(G.siege.gate.size/2+3)*T),'Surviving escorts remain to defend the fortress approach');
    api.caravanTick(0);check(G.siege.reserve===reserve1+6,'Delivery credits its cargo only once');
    const legacy=JSON.parse(JSON.stringify(serializeGame()));delete legacy.G.siege.caravans;delete legacy.G.siege.scars;delete legacy.G.siege.shipmentsSent;delete legacy.G.siege.caravanClock;
    loadGameData(legacy);G.paused=true;
