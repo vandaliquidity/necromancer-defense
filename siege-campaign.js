@@ -85,6 +85,9 @@
   act2Carry = function() {
     const c = old.act2Carry();
     c.v = 2;
+    c.gold=G.gold;c.souls=G.souls;
+    c.goldF=G.goldF||0;c.soulF=G.soulF||0;
+    c.soulFraction=G.siege?.soulFraction||0;
     c.army = units.filter(u => !u.dead && !u.temp && !u.revenant && !u.unranked && !u.engine && u.utype !== 'hero' && ((u.rank||0)>=MAJOR || u.utype==='rboss')).map(armyRecord);
     c.mission = G.siege ? Math.min(MISSIONS.length-1,G.siege.mission+1) : 0;
     c.completed = G.siege?.completed || [];
@@ -631,15 +634,15 @@
     G.base=placeBuilding('base',tx,ty,true); G.base.built=1; G.mode='play'; G.act=2; G.v5=1;
     G.runId=c?.runId||Date.now(); G.wave=30; G.maxWave=999; G.counting=false; G.nextIn=0; G.emitters=[]; G.plan=null; G.endless=false;
     if(c) {
-      Object.assign(G,{res:c.res||{},souls:Math.max(80,c.souls||0),unl:c.unl||{},kills:c.kills||0,raised:c.raised||0,revived:c.revived||0,maxRankEver:c.maxRankEver||MAJOR});
+      Object.assign(G,{res:c.res||{},souls:c.souls??0,goldF:c.goldF??0,soulF:c.soulF??0,unl:c.unl||{},kills:c.kills||0,raised:c.raised||0,revived:c.revived||0,maxRankEver:c.maxRankEver||MAJOR});
       G._mc={};
       Object.assign(h,jclean(c.hero)); h.cds={}; h.healClock=0;
       if(c.itemUid)itemUid=Math.max(itemUid,c.itemUid);
     } else {h.level=20; h.sp+=19; G.souls=100;}
-    G.gold=c?Math.min(7000,1500+Math.floor((c.gold||0)*.4)):3500;
+    G.gold=c?(c.gold??0):3500;
     recalcHero(); h.hp=h.st.maxHp; h.mana=h.st.maxMana;
     const mi=clamp(c?.mission||0,0,MISSIONS.length-1);
-    G.siege={version:VERSION,mission:mi,completed:c?.completed||[],rally:{x:h.x+100,y:h.y},think:2,reserve:80+mi*18,reinforce:12,sortie:35,lastAction:'Holding the stronghold',intel:[],breached:false,won:false,wellSeen:[],recycled:0};
+    G.siege={version:VERSION,mission:mi,completed:c?.completed||[],rally:{x:h.x+100,y:h.y},think:2,reserve:80+mi*18,reinforce:12,sortie:35,lastAction:'Holding the stronghold',intel:[],breached:false,won:false,wellSeen:[],recycled:0,soulFraction:c?.soulFraction??0};
     const army=c?c.army.filter(a=>(a.rank||0)>=MAJOR||a.t==='rboss'):[{t:'warrior',rank:16},{t:'mage',rank:15},{t:'warrior',rank:13}];
     army.forEach((a,k)=>{
       if(!MINIONS[a.t]||MINIONS[a.t].merc)return;
