@@ -1,0 +1,191 @@
+{
+  "version": 1,
+  "directions": [
+    "E",
+    "SE",
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N",
+    "NE"
+  ],
+  "units": {
+    "siegeTower": {
+      "file": "siegeTower-atlas.png",
+      "scale": 0.7,
+      "frames": [
+        {
+          "x": 0,
+          "y": 0,
+          "w": 256,
+          "h": 256,
+          "anchorX": 128,
+          "anchorY": 240,
+          "bodyHeight": 224.75,
+          "bodyWidth": 211.92307692307693
+        },
+        {
+          "x": 256,
+          "y": 0,
+          "w": 256,
+          "h": 256,
+          "anchorX": 128,
+          "anchorY": 240,
+          "bodyHeight": 230.8846153846154,
+          "bodyWidth": 189.6153846153846
+        },
+        {
+          "x": 512,
+          "y": 0,
+          "w": 256,
+          "h": 256,
+          "anchorX": 128,
+          "anchorY": 240,
+          "bodyHeight": 226.98076923076923,
+          "bodyWidth": 134.40384615384616
+        },
+        {
+          "x": 768,
+          "y": 0,
+          "w": 256,
+          "h": 256,
+          "anchorX": 128,
+          "anchorY": 240,
+          "bodyHeight": 229.76923076923077,
+          "bodyWidth": 181.25
+        },
+        {
+          "x": 0,
+          "y": 256,
+          "w": 256,
+          "h": 256,
+          "anchorX": 128,
+          "anchorY": 240,
+          "bodyHeight": 225.8653846153846,
+          "bodyWidth": 213.59615384615384
+        },
+        {
+          "x": 256,
+          "y": 256,
+          "w": 256,
+          "h": 256,
+          "anchorX": 128,
+          "anchorY": 240,
+          "bodyHeight": 232,
+          "bodyWidth": 203
+        },
+        {
+          "x": 512,
+          "y": 256,
+          "w": 256,
+          "h": 256,
+          "anchorX": 128,
+          "anchorY": 240,
+          "bodyHeight": 228.65384615384616,
+          "bodyWidth": 134.96153846153845
+        },
+        {
+          "x": 768,
+          "y": 256,
+          "w": 256,
+          "h": 256,
+          "anchorX": 128,
+          "anchorY": 240,
+          "bodyHeight": 231.4423076923077,
+          "bodyWidth": 198.53846153846155
+        }
+      ],
+      "source": "siege-tower-directions-v3.png",
+      "alphaCutoff": 175
+    },
+    "assaultTank": {
+      "file": "assaultTank-atlas.png",
+      "scale": 0.62,
+      "frames": [
+        {
+          "x": 0,
+          "y": 0,
+          "w": 256,
+          "h": 256,
+          "anchorX": 128,
+          "anchorY": 240,
+          "bodyHeight": 142.30071599045345,
+          "bodyWidth": 229.78520286396179
+        },
+        {
+          "x": 256,
+          "y": 0,
+          "w": 256,
+          "h": 256,
+          "anchorX": 128,
+          "anchorY": 240,
+          "bodyHeight": 184.9355608591885,
+          "bodyWidth": 214.28162291169448
+        },
+        {
+          "x": 512,
+          "y": 0,
+          "w": 256,
+          "h": 256,
+          "anchorX": 128,
+          "anchorY": 240,
+          "bodyHeight": 191.02625298329355,
+          "bodyWidth": 141.7470167064439
+        },
+        {
+          "x": 768,
+          "y": 0,
+          "w": 256,
+          "h": 256,
+          "anchorX": 128,
+          "anchorY": 240,
+          "bodyHeight": 183.82816229116943,
+          "bodyWidth": 221.4797136038186
+        },
+        {
+          "x": 0,
+          "y": 256,
+          "w": 256,
+          "h": 256,
+          "anchorX": 128,
+          "anchorY": 240,
+          "bodyHeight": 144.51551312649164,
+          "bodyWidth": 231.99999999999997
+        },
+        {
+          "x": 256,
+          "y": 256,
+          "w": 256,
+          "h": 256,
+          "anchorX": 128,
+          "anchorY": 240,
+          "bodyHeight": 161.12649164677802,
+          "bodyWidth": 205.9761336515513
+        },
+        {
+          "x": 512,
+          "y": 256,
+          "w": 256,
+          "h": 256,
+          "anchorX": 128,
+          "anchorY": 240,
+          "bodyHeight": 182.1670644391408,
+          "bodyWidth": 148.39140811455846
+        },
+        {
+          "x": 768,
+          "y": 256,
+          "w": 256,
+          "h": 256,
+          "anchorX": 128,
+          "anchorY": 240,
+          "bodyHeight": 164.4486873508353,
+          "bodyWidth": 210.95942720763722
+        }
+      ],
+      "source": "assault-tank-directions-v1.png",
+      "alphaCutoff": 96
+    }
+  }
+}

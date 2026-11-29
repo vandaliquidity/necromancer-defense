@@ -841,7 +841,7 @@ function castSkill(i){const h=G.hero;if(!h||h.dead||G.mode!=='play')return;const
     hashQuery(zh,h.x,h.y,NR+30,z=>{if(z.alive&&!z.hidden&&dist(h.x,h.y,z.x,z.y)-z.r<NR)hurtZ(z,dmg,'hero');});
     const cs=corpses.filter(c=>c.type!=='boss'&&dist(c.x,c.y,h.x,h.y)<NR+50);for(const c of cs){corpses.splice(corpses.indexOf(c),1);explodeAt(c.x,c.y,70,cd,'hero',false);}}
   h.mana-=mc;h.scd[i]=S.cd[l-1]*CDM;h.castT=.3;}
-const maxRevived=h=>h.level>=15?3:h.level>=10?2:1;
+const maxRevived=h=>Math.min(5,Math.max(1,Math.floor(h.level/5)));
 function ultMsg(m,c){if((G.time-(G.ultMsgT||-9))<1.5)return;G.ultMsgT=G.time;toast(m,c);}
 function bossCorpseNear(h){let best=null,bd=1e9;for(const c of corpses){if(c.type!=='boss'||!c.snap)continue;const d=dist(c.x,c.y,h.x,h.y);if(d<360&&d<bd){bd=d;best=c;}}return best;}
 function reviveBoss(h,c){const S=c.snap;corpses.splice(corpses.indexOf(c),1);
@@ -1164,9 +1164,9 @@ function update(dt){
   for(let i=0;i<zombies.length;i++){const z=zombies[i];if(!z.alive)continue;if(z.burn>0){z.burn-=dt;z.burnT=(z.burnT||0)-dt;if(z.burnT<=0){z.burnT=.5;hurtZ(z,z.burnD||3,'tower');if(Math.random()<.5)part(z.x,z.y,0,-30,.4,'rgba(140,255,90,1)',2.5,true);}if(!z.alive)continue;}updateZombie(z,dt);}
   // separation
   sepFlip^=1;
-  for(let i=sepFlip;i<zombies.length;i+=2){const z=zombies[i];if(!z.alive||z.rise>0)continue;hashQuery(zh,z.x,z.y,z.r+20,o=>{if(o===z||!o.alive)return;const dx=z.x-o.x,dy=z.y-o.y,rr=z.r+o.r;const d2=dx*dx+dy*dy;if(d2<rr*rr&&d2>.01){const d=Math.sqrt(d2),p=(rr-d)*.5;const wz=o.r*o.r/(z.r*z.r+o.r*o.r);tryMove(z,dx/d*p*wz*2,dy/d*p*wz*2);}});}
-  for(const u of units){if(u.dead)continue;hashQuery(zh,u.x,u.y,u.r+30,o=>{if(!o.alive||o.hidden)return;const dx=u.x-o.x,dy=u.y-o.y,rr=u.r+o.r,d2=dx*dx+dy*dy;if(d2<rr*rr&&d2>.01){const d=Math.sqrt(d2),p=rr-d;const wu=u.utype==='hero'?.25:(u.r>=14?.3:.5);tryMove(u,dx/d*p*wu,dy/d*p*wu);if(!o.elite&&!o.boss)tryMove(o,-dx/d*p*(1-wu),-dy/d*p*(1-wu));}});
-    hashQuery(uh,u.x,u.y,u.r+24,o=>{if(o===u||o.dead)return;const dx=u.x-o.x,dy=u.y-o.y,rr=u.r+o.r,d2=dx*dx+dy*dy;if(d2<rr*rr&&d2>.01){const d=Math.sqrt(d2),p=(rr-d)*.5;tryMove(u,dx/d*p,dy/d*p);}});}
+  for(let i=sepFlip;i<zombies.length;i+=2){const z=zombies[i];if(!z.alive||z.rise>0||z.siegeStructure)continue;hashQuery(zh,z.x,z.y,z.r+20,o=>{if(o===z||!o.alive||o.siegeStructure)return;const dx=z.x-o.x,dy=z.y-o.y,rr=z.r+o.r;const d2=dx*dx+dy*dy;if(d2<rr*rr&&d2>.01){const d=Math.sqrt(d2),p=(rr-d)*.5;const wz=o.r*o.r/(z.r*z.r+o.r*o.r);tryMove(z,dx/d*p*wz*2,dy/d*p*wz*2);}});}
+  for(const u of units){if(u.dead||u.host)continue;if(!u.wallLevel)hashQuery(zh,u.x,u.y,u.r+30,o=>{if(!o.alive||o.hidden||o.siegeStructure)return;const dx=u.x-o.x,dy=u.y-o.y,rr=u.r+o.r,d2=dx*dx+dy*dy;if(d2<rr*rr&&d2>.01){const d=Math.sqrt(d2),p=rr-d;const wu=u.utype==='hero'?.25:(u.r>=14?.3:.5);tryMove(u,dx/d*p*wu,dy/d*p*wu);if(!o.elite&&!o.boss)tryMove(o,-dx/d*p*(1-wu),-dy/d*p*(1-wu));}});
+    hashQuery(uh,u.x,u.y,u.r+24,o=>{if(o===u||o.dead||o.host||(u.wallLevel||0)!==(o.wallLevel||0))return;const dx=u.x-o.x,dy=u.y-o.y,rr=u.r+o.r,d2=dx*dx+dy*dy;if(d2<rr*rr&&d2>.01){const d=Math.sqrt(d2),p=(rr-d)*.5;tryMove(u,dx/d*p,dy/d*p);}});}
   zombies=zombies.filter(z=>z.alive);
   for(const p of projs)updateProj(p,dt);projs=projs.filter(p=>!p.done);
   for(const c of clouds){c.t-=dt;c.tick-=dt;if(c.tick<=0){c.tick=.5;hashQuery(zh,c.x,c.y,c.r+30,z=>{if(z.alive&&!z.hidden&&dist(z.x,z.y,c.x,c.y)-z.r<c.r)hurtZ(z,c.dps*.5,'tower',true);});}}clouds=clouds.filter(c=>c.t>0);
@@ -1241,7 +1241,7 @@ function render(){
   for(const u of units){if(u.dead||!inView(u.x,u.y))continue;if(u.utype==='hero')drawHero(u,t);else drawMinion(u,t);}
   // projectiles
   ctx.globalCompositeOperation='lighter';
-  for(const p of projs){if(!inView(p.x,p.y)||(p.hostile&&!visAt(p.x,p.y)))continue;const py=p.y-(p.h||0);
+  for(const p of projs){if(!inView(p.x,p.y)||(p.hostile&&!visAt(p.x,p.y)))continue;const py=p.y-(p.h||0)-(p.wallLift||0);
     if(p.kind==='shadow'){drawGlow(p.x,py,14,'rgba(170,90,255,.95)');ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(p.x,py,2.5,0,7);ctx.fill();}
     else if(p.kind==='mbolt'||p.kind==='bolt'){drawGlow(p.x,py,10,'rgba(200,120,255,.9)');}
     else if(p.kind==='fire'){drawGlow(p.x,py,16,'rgba(120,255,80,.95)');ctx.fillStyle='#eaffd0';ctx.beginPath();ctx.arc(p.x,py,3.5,0,7);ctx.fill();}
@@ -1252,7 +1252,7 @@ function render(){
     else if(p.kind==='mortar'){drawGlow(p.x,py,14,'rgba(255,150,60,.6)');}}
   for(const zp of zaps){ctx.globalAlpha=Math.min(1,zp.t/.22);for(const [w,col] of [[6,'rgba(120,180,255,.5)'],[2,'rgba(230,245,255,1)']]){ctx.strokeStyle=col;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(zp.pts[0][0],zp.pts[0][1]);for(let i=1;i<zp.pts.length;i++){const [ax,ay]=zp.pts[i-1],[bx,by]=zp.pts[i];const mx=(ax+bx)/2+rand(-10,10),my=(ay+by)/2+rand(-10,10);ctx.lineTo(mx,my);ctx.lineTo(bx,by);}ctx.stroke();}}ctx.globalAlpha=1;
   ctx.globalCompositeOperation='source-over';
-  for(const p of projs){if(!inView(p.x,p.y))continue;const py=p.y-(p.h||0);
+  for(const p of projs){if(!inView(p.x,p.y))continue;const py=p.y-(p.h||0)-(p.wallLift||0);
     if(p.kind==='spike'||p.kind==='arrow'){ctx.save();ctx.translate(p.x,py);ctx.rotate(p.ang||0);ctx.fillStyle=p.kind==='spike'?'#efe6cc':'#c9b48a';ctx.beginPath();ctx.moveTo(8,0);ctx.lineTo(-6,-2);ctx.lineTo(-6,2);ctx.fill();ctx.restore();}
     else if(p.kind==='rock'){ctx.fillStyle='rgba(0,0,0,.3)';ctx.beginPath();ctx.ellipse(p.x,p.y,7,3,0,0,7);ctx.fill();ctx.fillStyle='#ddd2b8';ctx.beginPath();ctx.arc(p.x,py,7,0,7);ctx.fill();ctx.fillStyle='#333';ctx.fillRect(p.x-3,py-2,2,2);ctx.fillRect(p.x+1,py-2,2,2);}
     else if(p.kind==='acid'){ctx.fillStyle='#b8f040';ctx.beginPath();ctx.arc(p.x,py,4,0,7);ctx.fill();}
@@ -1267,7 +1267,7 @@ function render(){
   // health bars
   for(const zz of zombies){if(zz.hidden||!zz.vis||!inView(zz.x,zz.y))continue;const zt=zTop(zz);if(zz.boss||zz.elite){bar(zz.x,zz.y-zt-12,zz.r*2.6,zz.hp/zz.maxHp,zz.elite?'#ff5a3a':'#ff9a2a',5);ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.fillStyle=zz.elite?'#ffb09a':'#ffd0a0';ctx.fillText(zz.elite?zz.name:zz.def.name,zz.x,zz.y-zt-16);}
     else if(zz.hp<zz.maxHp)bar(zz.x,zz.y-zt-6,zz.r*2,zz.hp/zz.maxHp,'#d33',2);}
-  for(const u of units){if(u.dead||!inView(u.x,u.y))continue;const ut=uTop(u);bar(u.x,u.y-ut-8,u.utype==='hero'?32:u.r*2.2,u.utype==='hero'?u.hp/u.st.maxHp:u.hp/u.maxHp,u.utype==='thrall'?'#8ab04a':'#5fdc3f',3);if(u.utype!=='hero'&&u.utype!=='thrall'&&u.rank!==undefined){const ic=insignia(u.rank);ctx.drawImage(ic,u.x-ic.width/2,u.y-ut-10-ic.height);}if(u.utype==='hero')bar(u.x,u.y-ut-4,32,u.mana/u.st.maxMana,'#5a8aff',2);}
+  for(const u of units){if(u.dead||u.host||!inView(u.x,u.y))continue;const ut=uTop(u)+(typeof wallLift==='function'?wallLift(u):0);bar(u.x,u.y-ut-8,u.utype==='hero'?32:u.r*2.2,u.utype==='hero'?u.hp/u.st.maxHp:u.hp/u.maxHp,u.utype==='thrall'?'#8ab04a':'#5fdc3f',3);if(u.utype!=='hero'&&u.utype!=='thrall'&&u.rank!==undefined){const ic=insignia(u.rank);ctx.drawImage(ic,u.x-ic.width/2,u.y-ut-10-ic.height);}if(u.utype==='hero')bar(u.x,u.y-ut-4,32,u.mana/u.st.maxMana,'#5a8aff',2);}
   for(const b of buildings){if(b.hp<b.maxHp&&inView(b.x,b.y))bar(b.x,b.ty*T-6,b.size*T*.8,b.hp/b.maxHp,'#a070ff',3);}
   // texts
   ctx.textAlign='center';for(const tx of texts){if(!inView(tx.x,tx.y))continue;ctx.globalAlpha=Math.min(1,tx.t*2);txt563(tx.txt,tx.x,tx.y,tx.big?'bold 15px sans-serif':'bold 11px sans-serif',tx.col,'rgba(0,0,0,.8)',3);}ctx.globalAlpha=1;
@@ -1528,7 +1528,7 @@ addEventListener('pointermove',e=>{input.mx=e.clientX;input.my=e.clientY;if(e.po
     if(input.moved){if(d.type==='touch'&&!G.build){cam.x=d.cx-(e.clientX-d.x)/cam.z;cam.y=d.cy-(e.clientY-d.y)/cam.z;clampCam();}
       else if(!G.build&&G.mode==='play')input.box={x0:Math.min(d.x,e.clientX),y0:Math.min(d.y,e.clientY),x1:Math.max(d.x,e.clientX),y1:Math.max(d.y,e.clientY)};}}});
 addEventListener('pointerup',e=>{if(input.mid){input.mid=null;return;}const d=input.down;input.down=null;if(!d)return;
-  if(input.box){const b=input.box;input.box=null;const a=screenToWorld(b.x0,b.y0),c=screenToWorld(b.x1,b.y1);const list=units.filter(u=>!u.dead&&u.x>=a.x&&u.x<=c.x&&u.y>=a.y&&u.y<=c.y);if(list.length)setSel(d.shift?[...G.sel,...list]:list);return;}
+  if(input.box){const b=input.box;input.box=null;const a=screenToWorld(b.x0,b.y0),c=screenToWorld(b.x1,b.y1);const list=units.filter(u=>!u.dead&&u.x>=a.x&&u.x<=c.x&&u.y-(typeof wallLift==='function'?wallLift(u):0)>=a.y&&u.y-(typeof wallLift==='function'?wallLift(u):0)<=c.y);if(list.length)setSel(d.shift?[...G.sel,...list]:list);return;}
   if(input.moved)return;if(e.target!==cvs)return;
   if(d.type==='touch'&&G.mode==='play'&&!G.build&&!G.amove){const w=screenToWorld(e.clientX,e.clientY);const u=unitAt(w);if(!u&&!(tileAt(w.x,w.y)>=0&&bAt[tileAt(w.x,w.y)])&&G.sel.length){rightClick(e.clientX,e.clientY);return;}}
   leftClick(e.clientX,e.clientY,d.shift);});
@@ -1713,7 +1713,7 @@ function startGame(tx,ty){const b=placeBuilding('base',tx,ty,true);G.base=b;G.mo
   banner('The Necropolis rises!<small>Power towers with Pylons (watch the Ley Gauge), find Soul Wells for gold — first wave in 35s</small>','#9fe36d',5);}
 // ================= LOOP =================
 let last=performance.now(),fpsA=0,fpsN=0,fpsShow=60,hudT=0;
-function frame(now){const rdt=Math.min(.05,(now-last)/1000);last=now;fpsA+=rdt;fpsN++;if(fpsA>=.5){fpsShow=Math.round(fpsN/fpsA);gfxAuto563(fpsShow);fpsA=0;fpsN=0;$('fps').textContent=fpsShow+' fps';}
+function frame(now){const elapsed=Math.max(0,(now-last)/1000),rdt=Math.min(.05,elapsed);last=now;fpsA+=elapsed;fpsN++;if(fpsA>=.5){fpsShow=Math.round(fpsN/fpsA);gfxAuto563(fpsShow);fpsA=0;fpsN=0;$('fps').textContent=fpsShow+' fps';}
   try{const _t0=performance.now();if(G.mode==='play'&&!G.paused){for(let i=0;i<G.speed;i++)update(rdt);}
     else if(G.mode==='over'){update(rdt*.3);}const _t1=performance.now();G.prof=G.prof||{u:0,r:0};G.prof.u=G.prof.u*.95+(_t1-_t0)*.05;
     updateCamera(rdt);render();drawMini(now/1000);G.prof.r=G.prof.r*.95+(performance.now()-_t1)*.05;
@@ -1792,7 +1792,7 @@ $('expBtn').onclick=()=>{if(G.mode!=='play')return;const d=serializeGame();d.met
   a.download=`necromancer_save_wave${G.wave}_${Date.now()}.json`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);$('menuMsg').textContent='Exported '+a.download;};
 $('impBtn').onclick=()=>$('impFile').click();
 $('impFile').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{menuWasPaused=false;loadGameData(JSON.parse(r.result));}catch(err){$('menuMsg').textContent='Import failed: '+err.message;$('menuMsg').style.color='#f66';}};r.readAsText(f);e.target.value='';};
-addEventListener('keydown',e=>{if(e.key==='F5'){e.preventDefault();e.stopPropagation();if(G.mode==='play')saveGame('quick');}else if(e.key==='F9'){e.preventDefault();e.stopPropagation();loadGame('quick');}
+addEventListener('keydown',e=>{if(!ACT2&&e.key==='F5'){e.preventDefault();e.stopPropagation();if(G.mode==='play')saveGame('quick');}else if(!ACT2&&e.key==='F9'){e.preventDefault();e.stopPropagation();loadGame('quick');}
   else if(e.key==='Escape'&&$('menu').style.display==='flex'){closeMenu();e.stopPropagation();}},true);
 Object.assign(window.__game,{openMenu,closeMenu,chooseDoctrine,toggleResearch,serializeGame,loadGameData,saveGame,loadGame});
 // ================= v4: HIGH SCORES =================
@@ -2339,7 +2339,7 @@ var MSPR={warrior:'m_warrior',mage:'m_mage',runner:'m_runner',golem:'m_golem',ar
 // (low peak memory) and are kept at reduced resolution on phones / low-RAM devices (w,h,ax,ay,P scaled together ->
 // identical on-screen size). A visible progress bar runs during download + decode.
 var SPR_LOW=(function(){try{const q=location.search;if(/lowmem=1/.test(q))return true;if(/lowmem=0/.test(q))return false;
-  const mob=matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<=900;return mob||(navigator.deviceMemory&&navigator.deviceMemory<=4);}catch(e){return false;}})();
+  const mob=matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<=900;return ACT2||mob||(navigator.deviceMemory&&navigator.deviceMemory<=4);}catch(e){return false;}})();
 var SPR_PROG={phase:'dl',p:0,done:false};
 function sprProgUI(){const b0=document.getElementById('boot56');if(b0)b0.remove();let el=document.getElementById('ldr56');if(SPR_PROG.done){if(el)el.remove();const bt=document.getElementById('boot56');if(bt)bt.remove();return;}
   if(!el){el=document.createElement('div');el.id='ldr56';el.style.cssText='position:fixed;left:12px;bottom:calc(6px + env(safe-area-inset-bottom,0px));z-index:100;pointer-events:none;width:min(340px,56vw);font:11px/1.3 Georgia,serif;color:#cdb8ff;text-align:left;text-shadow:0 1px 3px #000';
@@ -3575,8 +3575,8 @@ function act2Begin(c){const h=G.hero,b=G.base;G.act=2;G.maxWave=ACT2_MAXW;G.wave
   banner(`❄ ACT II — THE FROZEN WASTES<small>${c?'':'Veteran start · spend your skill points (K) · '}60s to build up before wave 31 — the pits stay quiet until then · survive to wave ${ACT2_MAXW} or destroy all ${np} pits</small>`,'#bfe6ff',7);
   try{localStorage.removeItem(CARRY_KEY);}catch(e){}G.a2carry=null;}
 Object.assign(window.__game,{act2Begin,placePits,placeCaps,capTick,startGame,ACT2:true,get caps(){return G.caps}});
-// boot: regenerate the (now snowy, bigger) map and show the Act II screen, or resume a save that asked for this act
-(function(){let pend=null;try{pend=sessionStorage.getItem(PEND_KEY)||localStorage.getItem(PEND_KEY);sessionStorage.removeItem(PEND_KEY);localStorage.removeItem(PEND_KEY);}catch(e){}
+// Act II boot is deferred until siege-campaign.js registers its unit/building types and save hooks.
+if(false)(function(){let pend=null;try{pend=sessionStorage.getItem(PEND_KEY)||localStorage.getItem(PEND_KEY);sessionStorage.removeItem(PEND_KEY);localStorage.removeItem(PEND_KEY);}catch(e){}
   if(pend){try{loadGameData(JSON.parse(pend));return;}catch(e){console.warn('pending load failed',e);}}
   newGame(true);})();
 }else{
@@ -4073,12 +4073,14 @@ function stepParts563(dt){CCB563=3;let j=0;const n=parts.length;for(let i=0;i<n;
   const st=document.createElement('style');st.textContent='#gfx563 .btn.on{background:#3d2a5c;border-color:#b48cff;color:#fff}';document.head.appendChild(st);gfxApply563();}catch(e){console.warn('gfx ui',e);}})();
 if(typeof __game!=='undefined'){__game.GFX563=GFX563;__game.gfxSet563=gfxSet563;}
 // ---- flow field: computeFlow() rebuilt every time a building is placed or destroyed (late waves: walls/towers falling
-// -> ~130 ms frame spikes). Same algorithm, same float32 distance store and same heap discipline (output bit-identical,
-// so zombie routing is unchanged), but typed-array heap, static neighbour table and no per-step allocations (~4x faster).
+// -> long frame spikes). Dijkstra uses float64 working costs and its own typed-array heap;
+// completed distances are copied to the existing float32 field. A* owns a separate heap.
 // Rebuilds triggered during play are additionally time-sliced (~2.5 ms per update) into a scratch buffer and swapped in
 // when complete; zombies follow the previous field meanwhile (a few frames).
 const FHK563=new Float64Array(N*8+16),FHV563=new Int32Array(N*8+16),FDX563=[1,-1,0,0,1,1,-1,-1],FDY563=[0,0,1,-1,1,-1,1,-1],FDC563=[1,1,1,1,1.414,1.414,1.414,1.414];
-const FDT563=new Float32Array(N),NXTT563=new Int32Array(N);let FJ563=null,FV563=false,FRS563=0;
+// Keep working costs at the heap's precision. Rounding each relaxation to float32
+// can enqueue the same diagonal route repeatedly on the larger siege map.
+const FDT563=new Float64Array(N),NXTT563=new Int32Array(N);let FJ563=null,FV563=false,FRS563=0;
 // static terrain step table (bounds + canStep incl. diagonal corner terrain checks), rebuilt when the map changes
 let FST563=null,FSTK563=null;
 function flowTable563(){const key=(G.mseed||0)+'|'+MW+'|'+(G.act||0)+'|'+canStep.toString().length;if(FST563&&FSTK563===key)return FST563;const S=new Int32Array(N*8);
@@ -4107,9 +4109,11 @@ if(typeof __game!=='undefined'){__game.computeFlow562=_computeFlow562;}
 // ---- unit A* (findPath): same search, same float32 g-scores and heap discipline (identical paths), but no three
 // N-sized typed-array allocations per call (generation stamps instead), typed heap, static neighbour table.
 const PST563=new Int32Array(N),PGS563=new Float32Array(N),PFR563=new Int32Array(N),PCL563=new Int32Array(N);let PGEN563=0;
+// A* must not overwrite the heap of a time-sliced flow-field job between frames.
+const PHK563=new Float64Array(N*8+16),PHV563=new Int32Array(N*8+16);
 const _findPath562=findPath;
 findPath=function(sx,sy,gx,gy){const s=tileAt(sx,sy),g=tileAt(clamp(gx,1,WPX-1),clamp(gy,1,HPX-1));if(s<0||g<0)return[];
-  if(++PGEN563>2e9){PGEN563=1;PST563.fill(0);PCL563.fill(0);}const gen=PGEN563,ST=PST563,GS=PGS563,FR=PFR563,CL=PCL563,S=flowTable563(),K=FHK563,V=FHV563;
+  if(++PGEN563>2e9){PGEN563=1;PST563.fill(0);PCL563.fill(0);}const gen=PGEN563,ST=PST563,GS=PGS563,FR=PFR563,CL=PCL563,S=flowTable563(),K=PHK563,V=PHV563;
   const gxT=g%MW,gyT=(g/MW)|0;let hn=0;const push=(k,v)=>{let i=hn++;K[i]=k;V[i]=v;while(i>0){const p=(i-1)>>1;if(K[p]<=K[i])break;const tk=K[p];K[p]=K[i];K[i]=tk;const tv=V[p];V[p]=V[i];V[i]=tv;i=p;}};
   ST[s]=gen;GS[s]=0;FR[s]=-1;push(0,s);let best=s,bh=1e9,n=0;
   while(hn&&n++<16000){const u=V[0];hn--;if(hn){K[0]=K[hn];V[0]=V[hn];let i=0;for(;;){const l=i*2+1,r=l+1;let m=i;if(l<hn&&K[l]<K[m])m=l;if(r<hn&&K[r]<K[m])m=r;if(m===i)break;const tk=K[m];K[m]=K[i];K[i]=tk;const tv=V[m];V[m]=V[i];V[i]=tv;i=m;}}
@@ -4122,4 +4126,5 @@ findPath=function(sx,sy,gx,gy){const s=tileAt(sx,sy),g=tileAt(clamp(gx,1,WPX-1),
   const out=[];let cx=sx,cy=sy,i=0;while(i<path.length){let j=path.length-1;while(j>i&&!walkLOS(cx,cy,path[j].x,path[j].y))j--;out.push(path[j]);cx=path[j].x;cy=path[j].y;i=j+1;}
   return out;};
 if(typeof __game!=='undefined'){__game.findPath562=_findPath562;}
-</script></body></html>
+</script>
+<script src="wall-ramps.js"></script><script src="siege-campaign.js"></script><script src="engine-art.js"></script></body></html>

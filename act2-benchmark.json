@@ -1,0 +1,38 @@
+{
+  "kind": "Synthetic headless Chromium frame workload; excludes browser scheduling and input latency",
+  "spritesReady": true,
+  "lowMemorySprites": true,
+  "graphics": "medium",
+  "viewport": [
+    1600,
+    1000
+  ],
+  "start": {
+    "allies": 220,
+    "mobileEnemies": 140,
+    "structures": 57
+  },
+  "end": {
+    "allies": 220,
+    "mobileEnemies": 137
+  },
+  "one": {
+    "speed": 1,
+    "samples": 48,
+    "meanUpdateMs": 3.9770833353201547,
+    "meanRenderMs": 24.75,
+    "meanFrameWorkMs": 28.727083335320156,
+    "medianFrameWorkMs": 28.299999952316284,
+    "p95FrameWorkMs": 36.5
+  },
+  "three": {
+    "speed": 3,
+    "samples": 48,
+    "meanUpdateMs": 38.083333333333336,
+    "meanRenderMs": 36.89166667064031,
+    "meanFrameWorkMs": 74.97500000397365,
+    "medianFrameWorkMs": 58.699999928474426,
+    "p95FrameWorkMs": 178.30000007152557
+  },
+  "routeCacheSize": 69
+}

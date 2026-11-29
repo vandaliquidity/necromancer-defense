@@ -1,0 +1,76 @@
+# Act II — The Siege Campaign
+
+Run `node dev-server.cjs` in this directory, then open http://127.0.0.1:8768/?act=2.
+Act I's victory screen also transfers a completed army into this campaign.
+
+## Playable systems
+
+- Six successive maps: the Butcher, Architect, Gravekeeper, Deceiver, Fanatic and Undead King. Each map has one stronghold and one enemy general. Destroy its throne and defeat its general to advance; surviving stragglers do not delay victory.
+- Seven soul wells with increasing guard strength. Harvesters produce both gold and souls from a finite deposit. Gold builds/repairs; souls pay for replacement troops, training and cannon ammunition.
+- Wider scouting: hero 620px, ordinary troops 360px, scouts 900px, Necropolis 800px, with grouped visibility updates. Explored terrain retains about 78% brightness after your army leaves; mobile enemies still require current vision. Scouted enemy structures remain as dim, last-seen silhouettes until revisited. Exploration and structure memory persist in saves.
+- A baked road network connects wells and the fortress, with woods, graveyards and ruins across the snowfields. Four named, guarded loot camps (Fallen Convoy, Pilgrim’s Rest, Shattered Watch and Siege Graveyard) reward side exploration. Scenery is traversable and painted into the terrain instead of creating per-frame entities. Existing unfinished campaign saves receive the new camps once.
+- No periodic Act I waves. Enemy defenders guard territory, scouts patrol wells, and reserves launch sorties against observed siege machines or exposed harvesters. The enemy does not read undiscovered player buildings. Its reserve is finite; the Gravekeeper can recycle a limited number of losses while the crypt survives.
+- The soul battery protects the throne. The Architect repairs sheltered defences through it. The Fanatic strengthens inner defenders when outer walls fall. The Deceiver has a vulnerable gate with an additional forward tower. A damaged northern wall offers another breach approach.
+- Carry-over retains hero level, equipment, skills, research, surviving MAJ-and-above minions and existing revived bosses. Ordinary replacement troops and siege equipment are rebuilt for the next map. The rebuilding grant is 1,500 + 40% of remaining gold, capped at 7,000. No carry found: a level 20 veteran start is available.
+- Veterans can advance from Colonel to one through five-star general. Each general raises at most 20 unranked troops, with a chosen skeleton/mage mix. Summons consume souls. Generals stay behind the assault, withdraw when threatened and accept Defend, Siege, Garrison and Assault commands. Garrison can use friendly walls through existing ramps or guard a friendly building.
+- Generals earn experience from their detachments' kills; nearby MAJ-and-above veterans earn experience from destroying fortress objectives. Veteran combat abilities and regeneration continue while commanding or riding a vehicle. Native temporary summons from a revived-boss general also count toward its 20-troop detachment limit.
+- Two-star and higher generals automatically use Lesser Mend when wounded troops need it: 35 of their own command mana, 10% nearby unit healing, 14s cooldown. Generals regenerate 2 mana/s to a maximum of 100.
+- Necromancer Mend: [8], 55 mana, 24% nearby allied unit healing, 9s cooldown. Neither heal repairs buildings or vehicles.
+- Boss revival capacity is 1/2/3/4/5 at hero levels 5/10/15/20/25. Enemy campaign generals cannot be revived and award loot, gold and souls.
+- Barracks train weaker skeletons and mages that never gain rank, plus spectral scouts and bone engineers. Production queues may repeat, pause when resources/supply are insufficient and have individual rally points. Engineers automatically repair nearby damaged machines/buildings for 3 gold per 20 HP, once per second.
+- Workshops build the Ossuary Siege Tower (six mage passengers) and Bonebreaker Assault Tank (eight skeleton passengers). Both have independent cannons that consume one soul per shot. Passengers fight while aboard, can unload and can survive a destroyed transport.
+- Machine artwork now uses eight-direction sprite atlases derived from the approved concepts, with live passenger sprites on the decks. The two production PNGs total about 1.4 MB and decode to 4 MiB; no real-time 3D renderer, dynamic lights or model animation system is loaded. Health bars and click selection account for the taller silhouettes. Generation prompts and packing notes are in `assets/siege/README.md`.
+- Mounted positions are authored against all eight sprite facings: four skeletons along each tank ledge and three mages in each tower balcony. Lower bodies are hidden behind the rails; idle warriors face outward. Mounted mage bolts originate from the displayed deck positions. All pose calculations are small 2D offsets using the existing unit sprites.
+- Strongholds have overlapping forward fire and two inner towers (six towers total), a 10,000 HP gate, a 17,000 HP throne and strengthened garrisons. The battery reduces throne damage by 75% and general damage by 35% until destroyed. Dedicated siege cannon damage remains effective against structures. Existing unfinished saves upgrade once, preserving damage percentages and destroyed structures; breached strongholds do not receive newly spawned inner towers.
+- Initial limits: 60 barracks troops, four siege machines, 220 total nonhero units and 140 mobile enemies. Generals retain the individual 20-summon cap. Three engineers and four scouts maximum. These are balance/testing values, not promised hardware capacity.
+- Gatebreaker campaign honour: credited veterans and their detachments deal 5% more damage to structures after contributing three structural kills.
+- Mercenaries and capturable enemy buildings are unavailable in the new campaign.
+
+## Controls
+
+- Click units or drag a selection; right-click to move or attack.
+- Select a general, choose its order in the left command panel, then click a position.
+- Select a barracks/workshop to train; select a machine to load/unload nearby eligible troops.
+- Ctrl+F1–F9 assigns the current selection. F1–F9 recalls it; double-press centres the camera.
+- Set an army rally point in the command panel; [F] regroups the nonhero army there.
+- Ctrl+Shift+S / Ctrl+Shift+L quick saves/loads in Act II. The menu still supports named slots, export and import.
+- The foothold autosaves when a map begins; the campaign also autosaves every 120 simulation seconds. Defeat offers autosave recovery. Losing the Necropolis prevents a late projectile from claiming victory afterward.
+- [;] builds barracks; ['] builds a workshop; [,] builds a wall ramp; [/] builds a harvester on a well.
+- Red minimap crosses indicate blocked routes. The Stronghold button centres the camera on the enemy fortress without revealing unexplored fog.
+- After victory, return to collect loot or march onward. The command panel's Siege Complete button reopens the victory screen.
+
+## Implementation and validation
+
+The new gameplay lives in `siege-campaign.js`; existing game and ramp code is retained. Enemy structures use destructible collision footprints rebuilt on load. Detachments, passenger references, queues, resources and campaign progression use the existing save graph. Legacy Act II saves retain their older terrain generator and wave rules.
+
+Ground armies share bounded navigation caches. Route construction is budgeted per update, enemy strategy runs every few seconds, particles retain existing quality limits, and passengers do not run independent pathfinding or collision separation. Act II uses the existing reduced-memory sprite decoding by default; `&lowmem=0` explicitly requests full-size atlases. The FPS display now measures real elapsed time.
+
+Run browser checks with Playwright installed (`npm install --no-save playwright` and `npx playwright install chromium`, or use an existing installation). Set `PLAYTEST_CHROMIUM` to an installed Chromium executable if needed:
+
+```
+node tests/siege-campaign.cjs
+node tests/wall-ramps.cjs
+node tests/siege-stress.cjs
+node tests/siege-live.cjs
+node tests/siege-exploration.cjs
+node tests/siege-machines.cjs
+node tests/siege-outposts.cjs
+```
+
+This is the first playable campaign implementation. Buildings are drawn in cached canvas art; machines use compact pre-rendered sprites based on the approved illustrations in `concept-art/siege-machines`. Costs, difficulty, path congestion and performance still require playtesting across real devices. This is not a claim of a finished or balanced campaign.
+
+### Field outposts and loot balance
+
+Each well and landmark has an armed raising outpost and two destructible bone palisades, leaving open approaches. Well garrisons contain 8/16/26/36 guards by richness tier; landmark garrisons contain 16/20/24/30. Camp guards have more health, damage and armour, respond together when attacked, and can call 6–12 finite reserves in groups of six while their outpost survives. Destroying field defences does not trigger the main fortress breach. Distant garrisons deploy within 900 pixels of allies, with a global cap of 140 mobile enemies. Untouched idle guards can sleep again after 20 quiet seconds; wounded and targeted guards remain active. Sleeping never awards loot or kill credit.
+
+Landmarks have a 65% cache chance. Field caches provide gold/souls, a 40% potion chance and a 45% chance of one equipment item. Equipment rarity odds are Common 72%, Rare 25%, Epic 2.8%, Legendary 0.2%. Generals award one equipment item with odds 30%/58%/11%/1%; the final King uses 20%/60%/18%/2%. Campaign tier improves item power without increasing rarity or item count. There are no guaranteed epic drops. Contents are fixed before opening and persist through saves; opening twice cannot duplicate rewards. Existing obtained items remain, while unopened caches adopt the new policy. Previously cleared explored sites and harvested wells stay cleared when older saves upgrade.
+
+### Initial validation
+
+The campaign suite passed 45 checks; the existing wall/ramp suite passed 30. A separate transfer check used the real completed Act I save: level 25 hero, six equipped items, 20 research unlocks and 15 eligible veterans including three revived bosses. It also verified a full-page pending-save resume and the final King encounter. `tests/siege-transfer.cjs` needs the local server and that play-session fixture.
+
+The machine/stronghold suite passed 20 checks covering directional artwork, exterior/balcony slots, mounted spell origins, the 4 MiB image budget, turret coverage, siege breaches and existing-save upgrades. Direction review sheets and an in-game close-up are saved as `act2-loadedTank-mounted.png`, `act2-loadedTower-mounted.png` and `act2-machines-closeup.png`.
+
+The live-startup regression uses the local server and leaves the real frame loop running after placement. It verifies continued simulation after the Necropolis, another building and save/load. Campaign navigation skips the unused Act I flow field. Legacy field costs use float64 working precision, and A* no longer shares the heap of a pending field rebuild. The reproduced startup stall spent about 18 seconds in that old field calculation; the corrected live run had a longest startup update below 8 ms. A large-map legacy field also completed in the regression while an interleaved A* search preserved its pending heap.
+
+The synthetic stress fixture loads the real sprite atlases at 1600×1000, medium effects, with 220 allied units, 140 mobile enemies and 57 structures. With veteran abilities active, mean frame work was approximately 29 ms at 1× and 75 ms at 3×; p95 was approximately 37 ms and 178 ms. These measurements exclude browser scheduling/input latency and use headless Chromium, so they are not an FPS guarantee. Dense maximum-size fights at 3× remain a performance limitation. Raw results are in `act2-benchmark.json`.

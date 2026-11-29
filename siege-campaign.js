@@ -1,0 +1,1262 @@
+'use strict';
+
+// Act II: one defended stronghold per map. Runtime navigation caches never enter saves.
+(() => {
+  const VERSION = 1;
+  const MAJOR = 13, FIRST_GENERAL = 16, LAST_GENERAL = 20;
+  const LIMITS = { army: 220, barracks: 60, machines: 4, enemies: 140, detachment: 20 };
+  const WELL_SITES = [[33,65,1],[49,43,2],[52,85,2],[78,64,3],[96,34,3],[104,94,4],[113,45,4]];
+  const LANDMARKS = [
+    {tx:41,ty:58,name:'Fallen Convoy',kind:'convoy',guards:16},
+    {tx:64,ty:76,name:'Pilgrim’s Rest',kind:'graveyard',guards:20},
+    {tx:86,ty:47,name:'Shattered Watch',kind:'ruin',guards:24},
+    {tx:98,ty:76,name:'Siege Graveyard',kind:'wrecks',guards:30}
+  ];
+  const SIGHT = {hero:620,general:520,army:360,boss:500,scout:900,machine:540,base:800,harvester:440,building:360};
+  const MISSIONS = [
+    { name: 'The Butcher', style: 'aggressive', title: 'The Red Gate', unit: 'abomination', mix: ['runner','shambler','fatTank'], description: 'Aggressive sorties. Keep a reserve to protect your harvesters.' },
+    { name: 'The Architect', style: 'fortifier', title: 'The Boneworks', unit: 'gravelord', mix: ['fatTank','spitter','shambler'], description: 'Layered defences and repairs. Silence the soul battery before the inner assault.' },
+    { name: 'The Gravekeeper', style: 'resurrector', title: 'The Silent Ossuary', unit: 'gravelord', mix: ['shambler','shambler','spitter'], description: 'The crypt recycles fallen defenders. Destroy it to stop their return.' },
+    { name: 'The Deceiver', style: 'raider', title: 'The Hollow Crown', unit: 'stalker', mix: ['runner','hound','spitter'], description: 'Fast raids against observed weak points. Scout the flanks and defend your wells.' },
+    { name: 'The Fanatic', style: 'fanatic', title: 'The Ashen Sanctum', unit: 'plagueMother', mix: ['fatTank','exploder','spitter'], description: 'Lost outer defences strengthen the inner guard. Prepare before committing.' },
+    { name: 'The Undead King', style: 'king', title: 'Heart of the Enemy', unit: 'rotKing', mix: ['fatTank','hound','spitter'], description: 'The royal reserve answers your breach. Defeat the King and destroy his throne.' }
+  ];
+  let topology = 0, pathBudget = 8, targetMode = null, uiClock = 0, nextId = 1;
+  const routes = new Map();
+  const old = {};
+  const liveSiege = () => ACT2 && !!G.siege;
+  const mission = () => MISSIONS[G.siege?.mission || 0];
+  const general = u => !u.dead && !u.unranked && u.utype !== 'hero' && !u.temp && !u.revenant && (u.rank || 0) >= FIRST_GENERAL;
+  const troopCount = () => units.filter(u => !u.dead && u.utype !== 'hero').length;
+  const activeEnemies = () => zombies.filter(z => z.alive && !z.siegeStructure).length;
+  const squad = u => units.filter(v => !v.dead && v.commander === u);
+  const ownBuilding = b => b && b.alive && !b.siegeEnemy;
+  const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const point = (x,y) => ({ x: clamp(x, 2*T, WPX-2*T), y: clamp(y, 2*T, HPX-2*T) });
+  function invalidateRoutes() { topology++; routes.clear(); }
+  function notify(message) { toast(message, '#d5c496'); }
+
+  // Retain the original rank labels; generals extend the officer ladder in Act II.
+  if (RANKS.length === 16) {
+    RANKS.push(['BG ★','Brigadier General'], ['MG ★★','Major General'], ['LG ★★★','Lieutenant General'], ['GEN ★★★★','General'], ['GOA ★★★★★','General of the Army']);
+    OFFICER_HP.push(2.65, 2.8, 2.95, 3.1, 3.25);
+  }
+  old.insignia = insignia;
+  insignia = function(rank) {
+    if (rank < FIRST_GENERAL) return old.insignia(rank);
+    if (insCache[rank]) return insCache[rank];
+    const c = mkCanvas(44,16), g = c.getContext('2d');
+    g.font = 'bold 12px sans-serif'; g.textAlign = 'center'; g.fillStyle = '#ffd76a';
+    g.strokeStyle = '#211709'; g.lineWidth = 2;
+    const text = '★'.repeat(Math.min(5,rank-FIRST_GENERAL+1));
+    g.strokeText(text,22,12,43); g.fillText(text,22,12,43); return insCache[rank] = c;
+  };
+  old.giveMinionXP = giveMinionXP;
+  old.ultMsg=ultMsg;
+  ultMsg=function(message,color){return old.ultMsg(String(message).replace('1 at Lv5, 2 at Lv10, 3 at Lv15','1–5 bosses at Lv5/10/15/20/25'),color);};
+  SKILLS[4].desc=()=> 'Unlocks at hero level 5. Revive a nearby slain boss with at least 80% mana; consumes all mana. Maximum 1/2/3/4/5 revived bosses at levels 5/10/15/20/25. Act II enemy generals cannot be revived.';
+  if(typeof NODE!=='undefined'&&NODE.revive)NODE.revive.desc=SKILLS[4].desc;
+  giveMinionXP = function(u,n) {
+    if (u.unranked || u.engine) return;
+    if (!ACT2 || (u.rank || 0) < 15) old.giveMinionXP(u,n);
+    else if (u.rank < LAST_GENERAL) u.xp += n*M('rxp')*drillMul();
+    if (!ACT2 || u.temp || u.revenant || u.rank == null) return;
+    while (u.rank < LAST_GENERAL && u.xp >= rankXP(u.rank)) {
+      u.xp -= rankXP(u.rank); u.rank++; u.dmg *= 1.06;
+      u.maxHp *= 1.04; applyOfficer(u); u.hp = Math.min(u.maxHp,u.hp+u.maxHp*.2);
+      G.maxRankEver = Math.max(G.maxRankEver||0,u.rank);
+      ring(u.x,u.y,38,'#ffd76a',.6,3);
+      notify(`${u.bname || MINIONS[u.utype].name} promoted to ${RANKS[u.rank][1]}`);
+      if (general(u)) initialiseGeneral(u);
+    }
+  };
+  function initialiseGeneral(u) {
+    u.command ||= { type:'defend', x:u.x, y:u.y };
+    u.mageShare ??= 8; u.raiseClock ??= 0; u.commandClock ??= 0;
+    u.generalMana ??= 100; u.healClock ??= 0; u.siegeId ||= nextId++;
+  }
+
+  function armyRecord(u) {
+    const keys = ['maxHp','dmg','armor','r','atkCd','speed','range','rangedSplash','srcType','bname','snap','offMul','sl','rank','xp','mageShare','honours','gateBreaks','wellHolds'];
+    const out = {t:u.utype}; for (const k of keys) if (u[k] !== undefined) out[k] = jclean(u[k]);
+    return out;
+  }
+  old.act2Carry = act2Carry;
+  act2Carry = function() {
+    const c = old.act2Carry();
+    c.v = 2;
+    c.army = units.filter(u => !u.dead && !u.temp && !u.revenant && !u.unranked && !u.engine && u.utype !== 'hero' && ((u.rank||0)>=MAJOR || u.utype==='rboss')).map(armyRecord);
+    c.mission = G.siege ? Math.min(MISSIONS.length-1,G.siege.mission+1) : 0;
+    c.completed = G.siege?.completed || [];
+    c.doc = G.doc || 'commander';
+    return c;
+  };
+
+  // A mana-priced heal is available to the hero in both acts, independently of the seven bound slots.
+  function heal(caster, weak=false) {
+    if (!caster || caster.dead || G.mode!=='play') return false;
+    const mana = weak ? caster.generalMana : caster.mana, cost = weak ? 35 : 55;
+    if ((caster.healClock||0)>0 || mana<cost) return false;
+    const radius = weak ? 170 : 230, fraction = weak ? .10 : .24;
+    const wounded = units.filter(u => !u.dead && !u.engine && dist(caster.x,caster.y,u.x,u.y)<radius && u.hp<(u.st?.maxHp||u.maxHp));
+    if (!wounded.length) return false;
+    if (weak) caster.generalMana-=cost; else caster.mana-=cost;
+    caster.healClock = weak ? 14 : 9;
+    for (const u of wounded) u.hp = Math.min(u.st?.maxHp||u.maxHp,u.hp+(u.st?.maxHp||u.maxHp)*fraction);
+    ring(caster.x,caster.y,radius,'rgba(110,240,150,.7)',.7,3); sfx('raise',caster.x,caster.y,.4);
+    return true;
+  }
+
+  TOWERS.barracks = {name:'Raising Barracks',key:';',cost:300,size:3,hp:[1500],armor:[5],up:[],desc:'Trains weaker, unranked skeletons and mages. Queues repeat on request. Uses gold and souls; 60 barracks troops maximum.'};
+  TOWERS.workshop = {name:'Ossuary Workshop',key:"'",cost:500,size:3,hp:[1900],armor:[6],up:[],desc:'Builds mage siege towers and skeleton assault tanks. Four siege machines maximum.'};
+  const ENGINE = {
+    siegeTower: {name:'Ossuary Siege Tower',hp:2600,dmg:80,range:350,cd:2.6,spd:48,r:26,armor:12,cost:0,proj:'mbolt',gold:650,souls:18,time:22,capacity:6,passenger:'mage'},
+    assaultTank: {name:'Bonebreaker Assault Tank',hp:3500,dmg:110,range:220,cd:3.2,spd:52,r:27,armor:16,cost:0,proj:'mbolt',gold:750,souls:22,time:25,capacity:8,passenger:'warrior'}
+  };
+  Object.assign(MINIONS,ENGINE);
+  MINIONS.shade = {name:'Spectral Scout',hp:100,dmg:0,range:0,cd:10,spd:145,r:7,armor:0,cost:0};
+  MINIONS.boneEngineer = {name:'Bone Engineer',hp:160,dmg:6,range:14,cd:1.5,spd:85,r:8,armor:2,cost:0};
+  MSPR.boneEngineer='m_warrior';
+  const TRAIN = {warrior:{gold:35,souls:1,time:4},mage:{gold:50,souls:2,time:6},shade:{gold:80,souls:3,time:8},boneEngineer:{gold:90,souls:3,time:8},...ENGINE};
+  for (const type of ['barracks','workshop']) {
+    if (!BUILD_ORDER.includes(type)) BUILD_ORDER.push(type);
+    const el=document.createElement('div'); el.className='bb'; el.dataset.t=type;
+    el.innerHTML=`<span class="hk">${escape(TOWERS[type].key)}</span><canvas width="56" height="46"></canvas><div class="cost">${TOWERS[type].cost}g</div><div class="nm53">${type==='barracks'?'Barracks':'Workshop'}</div>`;
+    el.onclick=()=>selectBuild(type); bindTip(el,()=>`<h4>${TOWERS[type].name}</h4><div>${TOWERS[type].desc}</div>`); buildEl.appendChild(el);
+    el.style.display=ACT2?'':'none';
+  }
+
+  old.canPlace = canPlace;
+  canPlace = function(type,tx,ty) {
+    if (type==='merc' && ACT2) return false;
+    if (!ACT2 && (type==='barracks'||type==='workshop')) return false;
+    if (ACT2 && type==='base' && !G.base && (tx<12||tx>27||ty<52||ty>78)) return false;
+    return old.canPlace(type,tx,ty);
+  };
+  old.placeReason = placeReason;
+  placeReason = function(type,tx,ty) {
+    if (ACT2 && type==='merc') return 'Mercenaries are unavailable in Act II.';
+    if (ACT2 && type==='base' && !G.base && (tx<12||tx>27||ty<52||ty>78)) return 'Deploy in the western foothold: the marked camp on the minimap.';
+    return old.placeReason(type,tx,ty);
+  };
+  old.selectBuild = selectBuild;
+  selectBuild = function(type) { if(ACT2&&type==='merc')return; return old.selectBuild(type); };
+  old.hireMerc = hireMerc;
+  hireMerc = function(...args) { if(ACT2)return; return old.hireMerc(...args); };
+  old.minionUsed = minionUsed;
+  minionUsed = function() {
+    if(!liveSiege())return old.minionUsed();
+    return units.reduce((n,u)=>n+(!u.dead&&!u.unranked&&!u.engine&&u.utype!=='hero'&&!u.temp?(MINIONS[u.utype]?.cost||0):0),0);
+  };
+  old.spawnMinion = spawnMinion;
+  spawnMinion = function(...args) {
+    const u=old.spawnMinion(...args);
+    if(liveSiege())u.siegeId=nextId++;
+    return u;
+  };
+  function spawnRecruit(type,x,y,source,commander=null) {
+    if(troopCount()>=LIMITS.army)return null;
+    const u=spawnMinion(type,x,y,1);
+    u.unranked=true; delete u.rank; u.xp=0; u.source=source; u.commander=commander;
+    u.maxHp*=source==='barracks'?.52:.65; u.hp=u.maxHp; u.dmg*=source==='barracks'?.52:.65;
+    u.order={type:'guard',x,y}; u.rise=.5;
+    return u;
+  }
+  function spawnEngine(type,x,y) {
+    if(troopCount()>=LIMITS.army)return null;
+    const u=spawnMinion(type,x,y); const d=ENGINE[type];
+    Object.assign(u,{engine:true,unranked:true,maxHp:d.hp,hp:d.hp,dmg:d.dmg,speed:d.spd,range:d.range,armor:d.armor,passengers:[],ammoClock:0,source:'workshop'});
+    delete u.rank; u.order={type:'guard',x,y}; return u;
+  }
+  function queue(b,type) {
+    if(!liveSiege()||G.siege.won||!ownBuilding(b)||!TRAIN[type])return false;
+    if((ENGINE[type]&&b.type!=='workshop')||(!ENGINE[type]&&b.type!=='barracks'))return false;
+    b.queue ||= []; if(b.queue.length>=8)return false;
+    b.queue.push(type); return true; // Resources are spent when training starts, not on a blocked queue.
+  }
+  function production(b,dt) {
+    b.built=Math.min(1,b.built+dt*3); b.flash=Math.max(0,b.flash-dt);
+    if(b.built<1)return;
+    if(b.training) {
+      b.training.remaining-=dt;
+      if(b.training.remaining>0)return;
+      const type=b.training.type;
+      const exit=freePoint(b.x,b.y+(b.size/2+1.5)*T,0);
+      if(!exit)return;
+      let u=ENGINE[type]?spawnEngine(type,exit.x,exit.y):spawnRecruit(type,exit.x,exit.y,'barracks');
+      if(!u)return;
+      const rally=b.rally||G.siege.rally;
+      if(rally)u.order={type:'amove',x:rally.x,y:rally.y};
+      b.training=null; if(b.repeat&&b.queue.length<8)b.queue.push(type);
+    }
+    const type=b.queue?.[0], d=TRAIN[type]; if(!d)return;
+    const pending=buildings.filter(o=>o.alive&&o.training).map(o=>o.training.type);
+    if(troopCount()+pending.length>=LIMITS.army)return;
+    if(ENGINE[type]&&units.filter(u=>!u.dead&&u.engine).length+pending.filter(t=>ENGINE[t]).length>=LIMITS.machines)return;
+    if(!ENGINE[type]&&units.filter(u=>!u.dead&&u.source==='barracks').length+pending.filter(t=>!ENGINE[t]).length>=LIMITS.barracks)return;
+    if(type==='shade'&&units.filter(u=>!u.dead&&u.utype==='shade').length+pending.filter(t=>t==='shade').length>=4)return;
+    if(type==='boneEngineer'&&units.filter(u=>!u.dead&&u.utype==='boneEngineer').length+pending.filter(t=>t==='boneEngineer').length>=3)return;
+    if(G.gold<d.gold||G.souls<d.souls)return;
+    G.gold-=d.gold; G.souls-=d.souls; b.queue.shift(); b.training={type,remaining:d.time};
+  }
+  old.updateBuilding=updateBuilding;
+  updateBuilding=function(b,dt) {
+    if(liveSiege()&&(b.type==='barracks'||b.type==='workshop'))return production(b,dt);
+    return old.updateBuilding(b,dt);
+  };
+
+  // All fortress structures are hostile targets; none can be captured or revived.
+  const STRUCTURES = {
+    wall:{name:'Bone Curtain Wall',size:2,hp:3300,armor:20},
+    gate:{name:'Ossuary Gatehouse',size:4,hp:10000,armor:24,range:230,dmg:36,rate:3.2},
+    tower:{name:'Skullwatch Tower',size:2,hp:5000,armor:16,range:340,dmg:85,rate:2.6},
+    crypt:{name:'Raising Crypt',size:3,hp:6000,armor:12},
+    battery:{name:'Soul Battery',size:2,hp:4200,armor:12,range:390,dmg:52,rate:3},
+    heart:{name:'Throne of the Dead',size:4,hp:17000,armor:22,range:310,dmg:95,rate:2.8},
+    outpost:{name:'Guard Raising Outpost',size:2,hp:3000,armor:14,range:310,dmg:65,rate:2.8},
+    palisade:{name:'Bone Palisade',size:1,hp:1500,armor:12}
+  };
+  for(const [key,d]of Object.entries(STRUCTURES)) {
+    BOSSES['siege_'+key]={name:d.name,hp:d.hp,speed:0,dmg:d.dmg||0,armor:d.armor,bounty:0,size:d.size,cd:2.5};
+    ZCOL['siege_'+key]=ZCOL.gravelord;
+  }
+  BOSSES.siege_general={name:'Enemy General',hp:16000,speed:.45,dmg:115,armor:18,bounty:0,size:3,cd:1.8};
+  ZCOL.siege_general=ZCOL.gravelord;
+  function occupy(z) {
+    for(let y=z.ty;y<z.ty+z.size;y++)for(let x=z.tx;x<z.tx+z.size;x++) {
+      const t=I(x,y); bAt[t]={kind:'b',type:'wall',tx:z.tx,ty:z.ty,size:z.size,x:z.x,y:z.y,lvl:0,hp:z.hp,maxHp:z.maxHp,alive:true,siegeEnemy:z};
+    }
+  }
+  function clearOccupancy(z) {
+    for(let y=z.ty;y<z.ty+z.size;y++)for(let x=z.tx;x<z.tx+z.size;x++)if(bAt[I(x,y)]?.siegeEnemy===z)bAt[I(x,y)]=null;
+    invalidateRoutes(); G.flowDirty=true;
+  }
+  function structure(kind,tx,ty) {
+    const d=STRUCTURES[kind], z=spawnZombie('siege_'+kind,(tx+d.size/2)*T,(ty+d.size/2)*T);
+    Object.assign(z,{siegeStructure:kind,tx,ty,size:d.size,boss:false,r:d.size*T*.48,hp:d.hp*(1+G.siege.mission*.22),maxHp:d.hp*(1+G.siege.mission*.22),armor:d.armor,dmg:(d.dmg||0)*(1+G.siege.mission*.12),weaponRange:d.range||0,weaponRate:d.rate||2.6,cd:1,homeX:z.x,homeY:z.y});
+    occupy(z); return z;
+  }
+  function freePoint(x,y,offset=0) {
+    for(let ring=0;ring<8;ring++)for(let k=0;k<(ring?12:1);k++) {
+      const a=(k+offset)*Math.PI/6, p=point(x+Math.cos(a)*ring*T,y+Math.sin(a)*ring*T),t=tileAt(p.x,p.y);
+      if(t>=0&&!bAt[t]&&!GRV[t])return p;
+    }
+    return null;
+  }
+  function guard(type,x,y,homeX=x,homeY=y,tag='guard') {
+    if(activeEnemies()>=LIMITS.enemies)return null;
+    const p=freePoint(x,y); if(!p)return null;
+    const z=spawnZombie(type,p.x,p.y,1.8+G.siege.mission*.32,1);
+    Object.assign(z,{siegeSoldier:true,homeX,homeY,task:tag,orderClock:Math.random()*.3,raidTarget:null,defender:true});
+    z.dmg*=.85; return z;
+  }
+  function makeBattlefield() {
+    const s=G.siege, m=mission();
+    // Two wall flanks and one large gate make genuinely different breach approaches.
+    for(let y=50;y<=76;y+=2)if(y<62||y>64)structure('wall',122,y);
+    for(let y=52;y<=76;y+=2)structure('wall',146,y);
+    for(let x=124;x<=146;x+=2){structure('wall',x,50);structure('wall',x,78);}
+    s.gate=structure('gate',122,62); s.heart=structure('heart',137,62);
+    s.crypt=structure('crypt',136,71); s.battery=structure('battery',131,56);
+    for(const [x,y]of [[126,56],[126,70],[142,56],[142,70],[134,60],[134,68]])structure('tower',x,y);
+    if(m.style==='fortifier')for(const y of [58,60,70,72])structure('wall',132,y);
+    if(m.style==='raider'){structure('tower',118,56);s.gate.hp*=.7;s.gate.maxHp=s.gate.hp;}
+    const weakWall=zombies.find(z=>z.siegeStructure==='wall'&&z.tx===132&&z.ty===50);
+    if(weakWall){weakWall.hp*=.55;weakWall.maxHp=weakWall.hp;weakWall.cracked=true;}
+    const z=spawnZombie('siege_general',141*T,68*T);
+    Object.assign(z,{boss:false,siegeGeneral:true,name:m.name,def:{...BOSSES.siege_general,name:m.name},hp:16000*(1+s.mission*.3),maxHp:16000*(1+s.mission*.3),dmg:115*(1+s.mission*.18),armor:18+s.mission,homeX:z.x,homeY:z.y,orderClock:0});
+    s.general=z;
+    G.wells=[];
+    WELL_SITES.forEach(([tx,ty,tier],i)=>{
+      const max=2200+tier*1700, w={tx,ty,x:(tx+1)*T,y:(ty+1)*T,amt:max,max,rich:tier>=3,tier,soulRate:.22+tier*.10};
+      G.wells.push(w);
+    });
+    for(let k=0;k<18;k++)fortifyGuard(guard(k%4===0?'spitter':k%3===0?'fatTank':m.mix[k%m.mix.length],(129+k%5*3)*T,(58+Math.floor(k/5)*4)*T));
+    for(let k=0;k<3;k++){const scout=guard('hound',(80+k)*T,42*T,80*T,42*T,'patrol');if(scout)scout.patrolIndex=k%2;}
+    placeLandmarkCamps();
+    // Revealed starting well; the rest are discovered by your army and scouts.
+    reveal(G.wells[0].x,G.wells[0].y,170);
+    invalidateRoutes();
+    s.defenceVersion=2;
+  }
+  function fortifyGuard(z){if(!z||z.fortressGuard)return z;z.fortressGuard=true;z.maxHp*=1.7;z.hp=z.maxHp;z.dmg*=1.25;z.armor+=4;return z;}
+  function upgradeFortress(){
+    const s=G.siege;if(!s||s.won||(s.defenceVersion||0)>=2)return;
+    for(const z of zombies)if(z.alive&&z.siegeStructure){
+      const d=STRUCTURES[z.siegeStructure],ratio=clamp(z.hp/z.maxHp,0,1),weak=z.cracked ? .55 : (z.siegeStructure==='gate'&&mission().style==='raider' ? .7 : 1);
+      z.maxHp=d.hp*(1+s.mission*.22)*weak;z.hp=z.maxHp*ratio;z.armor=d.armor;
+      z.dmg=(d.dmg||0)*(1+s.mission*.12);z.weaponRange=d.range||0;z.weaponRate=d.rate||2.6;
+      if(!s.breached&&z.siegeStructure==='tower'&&[126,142].includes(z.tx)&&[53,74].includes(z.ty)){
+        clearOccupancy(z);z.ty=z.ty===53?56:70;z.y=(z.ty+z.size/2)*T;z.homeY=z.y;
+      }
+    }
+    if(s.general?.alive){const z=s.general,ratio=clamp(z.hp/z.maxHp,0,1);z.maxHp=16000*(1+s.mission*.3);z.hp=z.maxHp*ratio;z.dmg=115*(1+s.mission*.18);z.armor=18+s.mission;}
+    for(const z of zombies)if(z.alive&&z.siegeSoldier&&z.homeX>122*T)fortifyGuard(z);
+    if(!s.breached)for(const [x,y]of [[134,60],[134,68]])if(!zombies.some(z=>z.alive&&z.siegeStructure==='tower'&&z.tx===x&&z.ty===y))structure('tower',x,y);
+    s.defenceVersion=2;
+  }
+  function placeLandmarkCamps(){
+    initialiseEncampments();
+  }
+
+  // Rarity is independent of campaign tier. Contents are fixed before opening and saved.
+  const LOOT_ODDS={field:[.72,.25,.028,.002],general:[.30,.58,.11,.01],king:[.20,.60,.18,.02]};
+  function lootRarity(kind,r=Math.random()){
+    const odds=LOOT_ODDS[kind]||LOOT_ODDS.field;
+    for(let i=0;i<odds.length;i++){r-=odds[i];if(r<0)return i;}return 3;
+  }
+  function pinLoot(c,kind=c.tier>=6?'general':'field'){
+    if(c.siegeLoot||c.opened)return;
+    // Position/map seed gives old caches a stable roll too, without replacing Math.random.
+    let seed=((G.mseed||mapSeed||1)^Math.imul(Math.round(c.x),73856093)^Math.imul(Math.round(c.y),19349663)^c.tier)>>>0;
+    const rng=()=>{seed=(seed+0x6D2B79F5)|0;let n=seed;n=Math.imul(n^(n>>>15),n|1);n^=n+Math.imul(n^(n>>>7),n|61);return((n^(n>>>14))>>>0)/4294967296;};
+    const gear=kind!=='field'||rng()<.45;
+    const items=[];
+    if(gear)items.push(makeItem(GEAR[Math.floor(rng()*GEAR.length)],lootRarity(kind,rng()),lootPower(c.tier)));
+    if(rng()<.4)items.push(makeItem(rng()<.5?'hpot':'mpot'));
+    for(const it of items)for(const key in it.stats)it.stats[key]=Math.round(it.stats[key]*1000)/1000;
+    c.siegeLoot={kind,gold:Math.round(35*c.tier*(.8+rng()*.5)),souls:kind==='field'?2:6,items};
+  }
+  old.dropChest=dropChest;
+  dropChest=function(...args){old.dropChest(...args);if(liveSiege())pinLoot(chests[chests.length-1]);};
+  old.openChest=openChest;
+  openChest=function(c){
+    if(!liveSiege())return old.openChest(c);
+    if(c.opened)return;
+    pinLoot(c);const loot=c.siegeLoot;c.opened=true;c.t=1.5;
+    G.gold+=loot.gold;G.souls+=loot.souls;let best=0;
+    loot.items.forEach((it,i)=>{best=Math.max(best,it.rar||0);dropItem(it,c.x,c.y,(i?1:-1)*55,-35);});
+    c.rar=best;ftext(c.x,c.y-30,`+${loot.gold}g · +${loot.souls} souls`,'#ffd76a',true);
+    sfx(best>=2?'legendary':'chest',c.x,c.y);
+    if(loot.items.some(it=>GEAR.includes(it.base)))banner(`${RAR[best].toUpperCase()} LOOT!`,RCOL[best],2);
+    else notify('Supplies recovered.');
+    ring(c.x,c.y,65,hexA(RCOL[best],.8),.6,3);
+  };
+
+  function strengthenCampGuard(z,c){
+    if(z.campGuard)return;z.campGuard=true;z.encampmentId=c.id;
+    z.maxHp*=1.45+c.tier*.12;z.hp*=1.45+c.tier*.12;
+    z.dmg*=1.15+c.tier*.05;z.armor+=c.tier*2;
+  }
+  function initialiseEncampments(){
+    const s=G.siege;if(s.encampmentVersion||s.won)return;
+    const migrating=!!s.explorationVersion;s.encampments=[];
+    const sites=[...G.wells.map((w,i)=>({id:'well:'+i,x:w.x,y:w.y,tier:w.tier,total:[0,8,16,26,36][w.tier],well:i})),
+      ...LANDMARKS.map((l,i)=>({id:'landmark:'+i,x:l.tx*T,y:l.ty*T,tier:Math.min(4,i+1),total:l.guards,landmark:i}))];
+    for(const site of sites){
+      const existing=zombies.filter(z=>z.alive&&z.siegeSoldier&&z.task==='guard'&&dist(z.homeX,z.homeY,site.x,site.y)<5);
+      const chest=chests.find(c=>dist(c.x,c.y,site.x,site.y)<10);
+      const owned=site.well!==undefined&&buildings.some(b=>b.alive&&b.type==='harvester'&&b.wi===site.well);
+      const cleared=migrating&&(owned||chest?.opened||(!existing.length&&explored[tileAt(site.x,site.y)]));
+      const c={...site,cleared:!!cleared,pending:[],reserve:cleared?0:4+site.tier*2,reinforce:10,alertUntil:0};
+      s.encampments.push(c);
+      if(cleared)continue;
+      for(const z of existing)strengthenCampGuard(z,c);
+      for(let k=existing.length;k<c.total;k++)c.pending.push({type:k%4===0?'spitter':k%3===0?'fatTank':mission().mix[k%mission().mix.length]});
+      const tx=Math.floor(c.x/T),ty=Math.floor(c.y/T);
+      for(const [kind,dx,dy]of [['outpost',3,-3],['palisade',-4,-4],['palisade',2,4]]){
+        const d=STRUCTURES[kind];let free=true;
+        for(let y=ty+dy;y<ty+dy+d.size;y++)for(let x=tx+dx;x<tx+dx+d.size;x++)if(bAt[I(x,y)])free=false;
+        if(!free)continue;
+        const z=structure(kind,tx+dx,ty+dy);z.encampmentId=c.id;
+        z.hp*=1+c.tier*.18;z.maxHp=z.hp;z.dmg*=1+c.tier*.1;
+      }
+      if(!migrating&&c.landmark!==undefined&&Math.random()<.65)dropChest(c.x,c.y,3+Math.floor(s.mission/2));
+    }
+    s.encampmentVersion=1;s.explorationVersion=2;encampmentTick(0);
+  }
+  function encampmentTick(dt){
+    const s=G.siege;s.campClock=(s.campClock||0)-dt;if(s.campClock>0)return;s.campClock=.75;
+    const friends=units.filter(u=>!u.dead&&!u.host).concat(buildings.filter(ownBuilding));
+    for(const c of s.encampments||[]){
+      if(c.cleared)continue;
+      const post=zombies.find(z=>z.alive&&z.encampmentId===c.id&&z.siegeStructure==='outpost');
+      let guards=zombies.filter(z=>z.alive&&z.encampmentId===c.id&&!z.siegeStructure);
+      const near=friends.some(u=>dist(u.x,u.y,c.x,c.y)<900);
+      if(near){
+        c.quietSince=null;
+        if(post&&c.alertUntil>G.time){c.reinforce-=.75;if(c.reinforce<=0){c.reinforce=10;const n=Math.min(6,c.reserve);for(let k=0;k<n;k++)c.pending.push({type:k%3===0?'spitter':'fatTank'});c.reserve-=n;}}
+        while(c.pending.length&&activeEnemies()<LIMITS.enemies){
+          const spec=c.pending[0],k=guards.length,a=k*2.39996,r=110+(k%4)*24;
+          const z=guard(spec.type,c.x+Math.cos(a)*r,c.y+Math.sin(a)*r,c.x,c.y);
+          if(!z)break;strengthenCampGuard(z,c);c.pending.shift();guards.push(z);
+        }
+      }else{
+        c.quietSince??=G.time;
+        // Only untouched, idle defenders sleep. Wounded or targeted enemies stay simulated.
+        if(G.time-c.quietSince>20&&c.alertUntil<G.time)for(const z of guards){
+          if(z.hp<z.maxHp||z.siegeTarget&&!z.siegeTarget.dead||dist(z.x,z.y,c.x,c.y)>220||projs.some(p=>!p.done&&p.target===z)||units.some(u=>!u.dead&&u.order?.target===z))continue;
+          c.pending.push({type:z.type});z.alive=false;routes.delete(z);
+        }
+      }
+      if(!post)c.reserve=0;
+      if(!post&&!c.pending.length&&!zombies.some(z=>z.alive&&z.encampmentId===c.id&&!z.siegeStructure))c.cleared=true;
+    }
+  }
+
+  if(ACT2) {
+    old.genMap=genMap;
+    genMap=function() {
+      mapSeed=(Math.random()*1e9)|0; HGT.fill(0); RAMP.fill(0); GRV.fill(0); RDX.fill(0); RDY.fill(0);
+      graves=[]; graveTiles=[]; G.plateaus=[];G.campaignTerrain=true;
+    };
+  }
+  // Landmarks and roads are baked once into the terrain, including on save regeneration.
+  // Scenery remains traversable so it cannot silently block a siege route or well.
+  function paintCampaignTerrain(){
+    const g=tg;
+    const prop=(sheet,tag,x,y,scale)=>{
+      const p=typeof sprReady!=='undefined'&&sprReady&&SPR[sheet],row=p?.tags?.indexOf(tag);
+      if(!p||row<0||row==null)return false;
+      const s=scale/p.P;g.drawImage(p.img,0,row*p.h,p.w,p.h,x-p.ax*s,y-p.ay*s,p.w*s,p.h*s);return true;
+    };
+    const road=(points,width=40)=>{
+      g.lineJoin='round';g.lineCap='round';g.beginPath();points.forEach(([x,y],i)=>i?g.lineTo(x*T,y*T):g.moveTo(x*T,y*T));
+      g.strokeStyle='rgba(47,44,49,.08)';g.lineWidth=width+18;g.stroke();
+      g.strokeStyle='rgba(47,44,49,.14)';g.lineWidth=width+8;g.stroke();
+      g.strokeStyle='rgba(106,95,83,.40)';g.lineWidth=width;g.stroke();
+      g.strokeStyle='rgba(181,170,147,.12)';g.lineWidth=width*.48;g.stroke();
+      for(let i=1;i<points.length;i++){
+        const [ax,ay]=points[i-1],[bx,by]=points[i],len=Math.hypot(bx-ax,by-ay),nx=-(by-ay)/(len||1),ny=(bx-ax)/(len||1);
+        for(let d=1;d<len;d+=1.6){const t=d/len,x=(ax+(bx-ax)*t)*T,y=(ay+(by-ay)*t)*T;
+          g.fillStyle='rgba(52,48,47,.24)';g.fillRect(x+nx*12-3,y+ny*12-2,7,4);g.fillRect(x-nx*12-3,y-ny*12-2,7,4);
+        }
+        for(let d=.3;d<len;d+=.45){const t=d/len,offset=rand(-width*.4,width*.4),x=(ax+(bx-ax)*t)*T+nx*offset,y=(ay+(by-ay)*t)*T+ny*offset;
+          g.fillStyle=d%1>.5?'rgba(190,181,164,.28)':'rgba(41,36,42,.25)';g.fillRect(x,y,rand(4,9),rand(3,6));
+        }
+      }
+    };
+    const grave=(x,y,s=1)=>{
+      if(prop('props','g'+Math.abs(Math.floor(x+y)%3),x,y,s*1.5))return;
+      g.fillStyle='#25252e55';g.beginPath();g.ellipse(x+5,y+6,16*s,6*s,0,0,7);g.fill();
+      g.fillStyle='#575663';g.fillRect(x-5*s,y-15*s,10*s,19*s);g.beginPath();g.arc(x,y-15*s,5*s,Math.PI,0);g.fill();
+      g.fillStyle='#dddde2';g.fillRect(x-5*s,y-16*s,10*s,3*s);g.strokeStyle='#98909a';g.lineWidth=s;
+      g.beginPath();g.moveTo(x,y-11*s);g.lineTo(x,y-3*s);g.moveTo(x-3*s,y-8*s);g.lineTo(x+3*s,y-8*s);g.stroke();
+    };
+    const tree=(x,y,s=1)=>{
+      const variation=Math.abs(Math.floor(x*3+y));
+      if(prop(variation%3?'props_snow':'props',variation%3?(variation%5?'p'+variation%3:'d0'):'t'+variation%3,x,y,s*1.65))return;
+      g.strokeStyle='#30303925';g.lineWidth=8*s;g.beginPath();g.moveTo(x,y);g.lineTo(x+25*s,y+13*s);g.stroke();
+      g.strokeStyle='#48414a';g.lineWidth=4*s;g.beginPath();g.moveTo(x,y);g.lineTo(x-3*s,y-42*s);g.lineTo(x+3*s,y-65*s);g.moveTo(x-2*s,y-31*s);g.lineTo(x-19*s,y-47*s);g.lineTo(x-21*s,y-59*s);g.moveTo(x-1*s,y-43*s);g.lineTo(x+18*s,y-57*s);g.stroke();
+      g.strokeStyle='#d1d3da';g.lineWidth=1.3*s;g.beginPath();g.moveTo(x-18*s,y-49*s);g.lineTo(x-3*s,y-34*s);g.moveTo(x+3*s,y-46*s);g.lineTo(x+17*s,y-58*s);g.stroke();
+    };
+    const ruin=(x,y,s=1)=>{
+      g.fillStyle='#30303944';g.beginPath();g.ellipse(x,y+7,48*s,21*s,0,0,7);g.fill();
+      g.fillStyle='#5f5b65';g.fillRect(x-40*s,y-30*s,15*s,40*s);g.fillRect(x+25*s,y-43*s,15*s,53*s);g.fillRect(x-27*s,y-12*s,55*s,14*s);
+      g.fillStyle='#d0c9c0';g.fillRect(x-40*s,y-32*s,15*s,4*s);g.fillRect(x+25*s,y-45*s,15*s,4*s);
+      for(let k=0;k<8;k++){g.fillStyle=k%2?'#aaa39c':'#57515d';g.fillRect(x+rand(-43,43)*s,y+rand(-4,24)*s,rand(5,12)*s,rand(3,7)*s);}
+    };
+    const wagon=(x,y,s=1)=>{
+      g.save();g.translate(x,y);g.rotate(rand(-.4,.4));g.fillStyle='#27212d66';g.fillRect(-29*s,-8*s,63*s,33*s);
+      g.strokeStyle='#4e4244';g.lineWidth=5*s;for(const dx of[-24,24]){g.beginPath();g.arc(dx*s,10*s,10*s,0,7);g.stroke();}
+      g.fillStyle='#786457';g.fillRect(-31*s,-19*s,62*s,28*s);g.strokeStyle='#3b343b';g.lineWidth=2*s;
+      for(let k=-24;k<30;k+=10){g.beginPath();g.moveTo(k*s,-19*s);g.lineTo(k*s,8*s);g.stroke();}
+      g.strokeStyle='#c5b79d';g.lineWidth=3*s;g.beginPath();g.moveTo(-24*s,-20*s);g.lineTo(23*s,-20*s);g.stroke();g.restore();
+    };
+    g.save();
+    road([[22,66],[34,66],[41,58],[62,59],[79,65],[100,65],[119,64],[124,64]],42);
+    road([[34,66],[42,48],[50,44]]);road([[41,58],[46,76],[53,86]]);
+    road([[62,59],[64,76],[53,86]]);road([[79,65],[86,47],[97,35]]);
+    road([[100,65],[98,76],[105,95]]);road([[86,47],[105,47],[114,46]]);
+    road([[98,76],[113,77],[122,70]],34);
+    for(let i=0;i<26;i++){
+      const x=rand(32,116)*T,y=rand(19,113)*T;
+      if(LANDMARKS.some(l=>dist(x,y,l.tx*T,l.ty*T)<260)||WELL_SITES.some(([tx,ty])=>dist(x,y,(tx+1)*T,(ty+1)*T)<230))continue;
+      for(let k=0;k<rand(9,18);k++)tree(x+rand(-130,130),y+rand(-110,110),rand(.7,1.4));
+    }
+    for(let i=0;i<18;i++){
+      const x=rand(34,116)*T,y=rand(24,108)*T;
+      if(WELL_SITES.some(([tx,ty])=>dist(x,y,(tx+1)*T,(ty+1)*T)<210)||LANDMARKS.some(l=>dist(x,y,l.tx*T,l.ty*T)<230))continue;
+      if(i%3===0)ruin(x,y,rand(.7,1.2));else for(let k=0;k<8;k++)grave(x+(k%4)*26,y+Math.floor(k/4)*35,rand(.8,1.2));
+    }
+    for(const l of LANDMARKS){
+      const x=l.tx*T,y=l.ty*T;
+      g.fillStyle='#44404c30';g.beginPath();g.ellipse(x,y,170,110,0,0,7);g.fill();
+      if(l.kind==='convoy'){wagon(x-80,y+10,1.4);wagon(x+75,y-25,1.15);ruin(x-5,y-80,.65);}
+      else if(l.kind==='graveyard'){for(let k=0;k<24;k++)grave(x-95+(k%6)*34,y-80+Math.floor(k/6)*34,1.15);ruin(x,y-125,1.15);}
+      else if(l.kind==='ruin'){ruin(x-90,y,1.5);ruin(x+85,y-35,1.6);ruin(x,y-110,1.1);}
+      else{wagon(x-95,y,1.5);wagon(x+80,y+20,1.5);for(let k=0;k<4;k++){g.strokeStyle='#a49b87';g.lineWidth=5;g.beginPath();g.arc(x+k*15-25,y-60,35+k*4,Math.PI,Math.PI*1.8);g.stroke();}}
+      g.font='bold 17px Georgia';g.textAlign='center';g.lineWidth=4;g.strokeStyle='#393642aa';g.strokeText(l.name,x,y+115);g.fillStyle='#d2c9b6';g.fillText(l.name,x,y+115);
+    }
+    for(const [tx,ty]of WELL_SITES){for(let k=0;k<5;k++)grave((tx+1)*T+Math.cos(k*1.26)*145,(ty+1)*T+Math.sin(k*1.26)*130,.85);}
+    g.restore();
+  }
+  old.renderTerrain=renderTerrain;
+  renderTerrain=function(){
+    old.renderTerrain();
+    if(ACT2&&G.campaignTerrain){withSeed((G.mseed||0)^0x51e9e,paintCampaignTerrain);miniTerr.getContext('2d').drawImage(terr,0,0,240,182);}
+  };
+  old.resetState=resetState;
+  resetState=function() {old.resetState(); G.act=ACT2?2:1; G.siege=null; G.groups={}; G.a2carry=null;G.campaignTerrain=false;targetMode=null; routes.clear(); nextId=1;};
+  old.startGame=startGame;
+  startGame=function(tx,ty) {
+    if(!ACT2)return old.startGame(tx,ty);
+    const c=G.a2carry, h=makeHero((tx+1.5)*T,(ty+4)*T);
+    G.base=placeBuilding('base',tx,ty,true); G.base.built=1; G.mode='play'; G.act=2; G.v5=1;
+    G.runId=c?.runId||Date.now(); G.wave=30; G.maxWave=999; G.counting=false; G.nextIn=0; G.emitters=[]; G.plan=null; G.endless=false;
+    if(c) {
+      Object.assign(G,{res:c.res||{},souls:Math.max(80,c.souls||0),unl:c.unl||{},kills:c.kills||0,raised:c.raised||0,revived:c.revived||0,maxRankEver:c.maxRankEver||MAJOR});
+      G._mc={};
+      Object.assign(h,jclean(c.hero)); h.cds={}; h.healClock=0;
+      if(c.itemUid)itemUid=Math.max(itemUid,c.itemUid);
+    } else {h.level=20; h.sp+=19; G.souls=100;}
+    G.gold=c?Math.min(7000,1500+Math.floor((c.gold||0)*.4)):3500;
+    recalcHero(); h.hp=h.st.maxHp; h.mana=h.st.maxMana;
+    const mi=clamp(c?.mission||0,0,MISSIONS.length-1);
+    G.siege={version:VERSION,mission:mi,completed:c?.completed||[],rally:{x:h.x+100,y:h.y},think:2,reserve:80+mi*18,reinforce:12,sortie:35,lastAction:'Holding the stronghold',intel:[],breached:false,won:false,wellSeen:[],recycled:0};
+    const army=c?c.army.filter(a=>(a.rank||0)>=MAJOR||a.t==='rboss'):[{t:'warrior',rank:16},{t:'mage',rank:15},{t:'warrior',rank:13}];
+    army.forEach((a,k)=>{
+      if(!MINIONS[a.t]||MINIONS[a.t].merc)return;
+      const p=freePoint(h.x+60+(k%5)*30,h.y+50+Math.floor(k/5)*30)||{x:h.x,y:h.y+80};
+      const u=spawnMinion(a.t,p.x,p.y,a.sl||1);
+      if(a.maxHp){const {t,...props}=a;Object.assign(u,jclean(props));}
+      else for(let r=0;r<(a.rank||0);r++){u.rank++;u.dmg*=1.08;u.maxHp*=1.05;applyOfficer(u);}
+      u.hp=u.maxHp; u.order={type:'guard',x:u.x,y:u.y}; u.rise=0; if(general(u))initialiseGeneral(u);
+      if(u.utype==='rboss'){u.abT=1.5;u.gT=4;}
+    });
+    makeBattlefield(); G.a2carry=null; G.caps=[]; G.pitsTotal=0; G.deadPits=[]; G.pitsDone=false;
+    const barracks=placeBuilding('barracks',tx-4,ty+1,true), workshop=placeBuilding('workshop',tx+5,ty+1,true);
+    barracks.built=workshop.built=1; barracks.queue=[]; workshop.queue=[];
+    buildShop(shopTier()); G.shopTier=shopTier(); setSel([h]); updateVision(); centerOn(G.base.x,G.base.y);
+    $('ov').style.display='none'; if(TUT.on)tutStop(false);
+    banner(`${mission().title}<small>Secure soul wells. Break the fortress. Defeat ${mission().name} and destroy the throne.</small>`,'#d8bd7a',6);
+    try{localStorage.removeItem(CARRY_KEY);}catch(e){}
+    refreshUI(true);
+    saveGame('auto',`Stronghold ${mi+1} · foothold`);
+  };
+
+  // Ground armies share immutable routes; each soldier only keeps its own cursor.
+  for(const k of ['navRoute','navCursor','navGoal','navTopology','navTimer','navStill','navLOS','navLosClock','routeIssue','siegeCache'])SKIPK.add(k);
+  old.uMove=uMove;
+  uMove=function(u,x,y,dt) {
+    if(!liveSiege()||(u.kind!=='z'&&(u.wallLevel||rampAtTile(tileAt(u.x,u.y))||wallAtTile(tileAt(x,y)))))return old.uMove(u,x,y,dt);
+    const p=point(x,y); x=p.x;y=p.y;
+    if(dist(u.x,u.y,x,y)<5){u.vx=u.vy=0;u.routeIssue=null;return true;}
+    u.navLosClock=(u.navLosClock||0)-dt;
+    const changed=!u.navGoal||dist(u.navGoal.x,u.navGoal.y,x,y)>36||u.navTopology!==topology;
+    if(changed||u.navLosClock<=0){u.navLOS=walkLOS(u.x,u.y,x,y);u.navLosClock=.35;}
+    let gx=x,gy=y;
+    if(!u.navLOS) {
+      u.navTimer=(u.navTimer||0)-dt;
+      if(changed||!u.navRoute||u.navTimer<=0) {
+        const sx=Math.floor(u.x/(T*4)),sy=Math.floor(u.y/(T*4)),key=`${topology}:${sx},${sy}:${Math.floor(x/T)},${Math.floor(y/T)}`;
+        let route=routes.get(key);
+        if(!route&&pathBudget>0){pathBudget--;route=findPath(u.x,u.y,x,y);routes.set(key,route);if(routes.size>512)routes.delete(routes.keys().next().value);}
+        if(!route){u.vx=u.vy=0;return false;}
+        u.navRoute=route;u.navCursor=0;u.navGoal={x,y};u.navTopology=topology;u.navTimer=2.5;
+      }
+      while(u.navCursor<u.navRoute.length&&dist(u.x,u.y,u.navRoute[u.navCursor].x,u.navRoute[u.navCursor].y)<12)u.navCursor++;
+      const next=u.navRoute[u.navCursor];
+      if(!next){u.routeIssue={x:u.x,y:u.y,gx:x,gy:y};u.vx=u.vy=0;return false;}
+      gx=next.x;gy=next.y;
+    } else {u.navGoal={x,y};u.navTopology=topology;}
+    const d=dist(u.x,u.y,gx,gy)||1,step=Math.min(d,u.speed*(u.spdT>0?1.25:1)*dt),ox=u.x,oy=u.y;
+    u.face=Math.atan2(gy-u.y,gx-u.x);tryMove(u,(gx-u.x)/d*step,(gy-u.y)/d*step);
+    u.vx=(u.x-ox)/dt;u.vy=(u.y-oy)/dt;u.anim+=dt*u.speed*.07;
+    if(dist(ox,oy,u.x,u.y)<step*.1){u.navStill=(u.navStill||0)+dt;if(u.navStill>1){u.navTimer=0;u.routeIssue={x:u.x,y:u.y,gx:x,gy:y};}}
+    else{u.navStill=0;u.routeIssue=null;}
+    return false;
+  };
+  function approach(z,u,margin=22) {
+    const l=z.tx*T-margin,r=(z.tx+z.size)*T+margin,t=z.ty*T-margin,b=(z.ty+z.size)*T+margin;
+    const candidates=[{x:l,y:clamp(u.y,t,b)},{x:r,y:clamp(u.y,t,b)},{x:clamp(u.x,l,r),y:t},{x:clamp(u.x,l,r),y:b}];
+    return candidates.sort((a,b)=>dist2(a.x,a.y,u.x,u.y)-dist2(b.x,b.y,u.x,u.y)).find(p=>!bAt[tileAt(p.x,p.y)])||candidates[0];
+  }
+  old.uAttack=uAttack;
+  uAttack=function(u,z,dt) {
+    if(liveSiege()&&z.siegeStructure) {
+      const d=rectDist(u.x,u.y,z),range=effRange(u)+u.r;
+      if(d>range){const p=approach(z,u,u.r+12);uMove(u,p.x,p.y,dt);return;}
+      const radius=z.r;z.r=Math.max(0,dist(u.x,u.y,z.x,z.y)-d);
+      try{return old.uAttack(u,z,dt);}finally{z.r=radius;}
+    }
+    return old.uAttack(u,z,dt);
+  };
+  old.issueOrder=issueOrder;
+  issueOrder=function(list,type,x,y,target) {
+    const aboard=list.filter(u=>u.host);for(const u of aboard)unload(u.host);
+    old.issueOrder(list,type,x,y,target);
+    for(const u of list){u.navRoute=null;u.navGoal=null;u.routeIssue=null;if(general(u)){
+      initialiseGeneral(u);
+      if(type==='attack')u.command={type:'assault',x:target.x,y:target.y,target};
+      else if(type==='move'||type==='amove')u.command={type:type==='amove'?'assault':'defend',x,y};
+      else if(type==='hold'||type==='stop')u.command={type:'defend',x:u.x,y:u.y};
+    }}
+  };
+  function commandGenerals(type,x,y) {
+    const list=G.sel.filter(general); if(!list.length)return false;
+    const p=freePoint(x,y)||point(x,y);
+    for(const u of list){initialiseGeneral(u);u.command={type,x:p.x,y:p.y};u.navGoal=null;u.commandClock=0;}
+    notify(`${list.length} general${list.length>1?'s':''}: ${type}`);return true;
+  }
+  function generalTick(u,dt) {
+    initialiseGeneral(u);u.cd-=dt;u.flash=Math.max(0,u.flash-dt);u.healClock=Math.max(0,u.healClock-dt);
+    u.atkAnim=Math.max(0,(u.atkAnim||0)-dt);
+    unitAbilities(u,dt);if(u.dead)return;
+    u.generalMana=Math.min(100,u.generalMana+2*dt);u.raiseClock-=dt;u.commandClock-=dt;
+    if(u.raiseClock<=0){
+      u.raiseClock=4.5;const soldiers=squad(u),mages=soldiers.filter(v=>v.utype==='mage').length;
+      const type=mages<u.mageShare?'mage':'warrior',cost=type==='mage'?2:1;
+      if(soldiers.length<LIMITS.detachment&&troopCount()<LIMITS.army&&G.souls>=cost){
+        const p=freePoint(u.x+Math.cos(u.face+Math.PI)*35,u.y+Math.sin(u.face+Math.PI)*35);
+        if(p){const v=spawnRecruit(type,p.x,p.y,'general',u);if(v)G.souls-=cost;}
+      }
+    }
+    if(u.rank>=17&&u.healClock<=0){const wounded=squad(u).some(v=>v.hp<v.maxHp*.7);if(wounded||u.hp<u.maxHp*.6)heal(u,true);}
+    const o=u.command;
+    if(u.commandClock<=0){
+      u.commandClock=.45+Math.random()*.15;
+      const enemies=[];hashQuery(zh,u.x,u.y,240,z=>{if(z.alive&&!z.hidden&&!z.siegeStructure)enemies.push(z);});
+      const threat=enemies.sort((a,b)=>dist2(a.x,a.y,u.x,u.y)-dist2(b.x,b.y,u.x,u.y))[0];
+      let destination=point(o.x,o.y);u.withdrawing=false;
+      if(u.hp<u.maxHp*.3){destination=G.base?freePoint(G.base.x,G.base.y+140)||destination:destination;u.withdrawing=true;}
+      else if(threat&&dist(u.x,u.y,threat.x,threat.y)<155){const d=dist(u.x,u.y,threat.x,threat.y)||1;destination=point(u.x+(u.x-threat.x)/d*150,u.y+(u.y-threat.y)/d*150);u.withdrawing=true;}
+      else if(o.type==='siege'||o.type==='assault'){
+        const target=o.target?.alive?o.target:nearestSiegeTarget(o.x,o.y,600);
+        if(target){const dx=u.x-target.x,dy=u.y-target.y,d=Math.hypot(dx,dy)||1;destination=freePoint(target.x+dx/d*(target.r+240),target.y+dy/d*(target.r+240))||destination;}
+      }
+      else if(o.type==='garrison'){
+        const b=buildings.filter(b=>ownBuilding(b)&&!['pylon','harvester'].includes(b.type)&&dist(b.x,b.y,o.x,o.y)<220).sort((a,b)=>dist2(a.x,a.y,o.x,o.y)-dist2(b.x,b.y,o.x,o.y))[0];
+        if(b){destination=b.type==='wall'?{x:b.x,y:b.y}:freePoint(b.x,b.y+b.size*T/2+24)||destination;u.garrison=b;}
+      }
+      u.commandDestination=destination;
+      const soldiers=squad(u).filter(v=>!v.host);
+      soldiers.forEach((v,k)=>{
+        if(o.type==='assault'||o.type==='siege'){
+          const target=o.target?.alive?o.target:nearestSiegeTarget(o.x,o.y,650);
+          if(target)v.order={type:'attack',target,prev:{type:'guard',x:o.x,y:o.y}};
+          else v.order={type:'amove',x:o.x,y:o.y};
+        }else if(o.type==='garrison'&&u.garrison?.type==='wall'){
+          const walls=buildings.filter(b=>b.alive&&b.type==='wall'&&dist(b.x,b.y,u.garrison.x,u.garrison.y)<180);
+          const wall=walls[k%Math.max(1,walls.length)]||u.garrison;
+          v.order={type:'garrison',x:wall.x,y:wall.y};
+        }else{
+          const angle=k/Math.max(1,soldiers.length)*Math.PI*2,p=freePoint(o.x+Math.cos(angle)*90,o.y+Math.sin(angle)*90,k);
+          v.order={type:'guard',x:p?.x||o.x,y:p?.y||o.y};
+        }
+      });
+    }
+    const p=u.commandDestination;
+    if(p&&dist(u.x,u.y,p.x,p.y)>16)uMove(u,p.x,p.y,dt);else{u.vx=u.vy=0;}
+    // A general only fights an immediate threat; its detachment leads the attack.
+    const t=nearestZ(u.x,u.y,effRange(u)+u.r);if(t&&u.cd<=0)uAttack(u,t,dt);
+  }
+  function nearestSiegeTarget(x,y,r) {
+    let best=null,score=Infinity;
+    for(const z of zombies){if(!z.alive||z.hidden||!z.vis)continue;const d=dist(x,y,z.x,z.y);if(d>r)continue;const s=d+(z.siegeStructure?0:180);if(s<score){score=s;best=z;}}
+    return best;
+  }
+
+  function loadPassengers(engine) {
+    if(!engine?.engine||engine.dead)return 0;
+    const d=ENGINE[engine.utype];engine.passengers ||= [];
+    const available=units.filter(u=>!u.dead&&!u.host&&!u.engine&&u.utype===d.passenger&&!general(u)&&dist(u.x,u.y,engine.x,engine.y)<160);
+    for(const u of available){if(engine.passengers.length>=d.capacity)break;u.host=engine;u.wallLevel=0;u.rise=0;u.routeIssue=null;u.navRoute=null;engine.passengers.push(u);}
+    return engine.passengers.length;
+  }
+  function unload(engine) {
+    if(!engine?.passengers)return;
+    engine.passengers=engine.passengers.filter(u=>!u.dead);
+    const remaining=[];
+    engine.passengers.forEach((u,k)=>{
+      const p=freePoint(engine.x+Math.cos(k*2.4)*70,engine.y+Math.sin(k*2.4)*70,k);
+      if(!p){remaining.push(u);return;}
+      delete u.host;u.x=p.x;u.y=p.y;u.order={type:'guard',x:p.x,y:p.y};u.navGoal=null;
+    });engine.passengers=remaining;
+  }
+  function passengerTick(u,dt) {
+    const host=u.host;if(host.dead){delete u.host;return;}
+    const k=Math.max(0,host.passengers.indexOf(u)),tower=host.utype==='siegeTower';
+    u.x=host.x+(k%2?1:-1)*(tower?17:30);u.y=host.y+(Math.floor(k/2)-1)*17;
+    u.cd-=dt;u.flash=Math.max(0,u.flash-dt);u.face=host.face;
+    u.atkAnim=Math.max(0,(u.atkAnim||0)-dt);
+    unitAbilities(u,dt);if(u.dead)return;
+    const range=tower?u.range:65,target=nearestZ(u.x,u.y,range+u.r);
+    if(target&&u.cd<=0){
+      const previous=u.range,first=projs.length;u.range=range;try{uAttack(u,target,dt);}finally{u.range=previous;}
+      const seat=window.__game.engineArt?.crewPosition(host,k);
+      if(seat)for(let i=first;i<projs.length;i++){const p=projs[i];p.x=seat.x;p.y=seat.y-22*(seat.scale||1);if(p.sx!=null)p.sx=p.x;if(p.sy!=null)p.sy=p.y;}
+    }
+  }
+  function engineTick(u,dt) {
+    u.cd-=dt;u.flash=Math.max(0,u.flash-dt);u.shotFlash=Math.max(0,(u.shotFlash||0)-dt);u.rise=0;
+    const o=u.order;
+    if(o.type==='move'||o.type==='amove'||o.type==='regroup'){
+      if(uMove(u,o.x,o.y,dt))u.order={type:o.type==='regroup'?'hold':'guard',x:o.x,y:o.y};
+      if(o.type==='move'||o.type==='regroup')return;
+    }
+    const target=o.type==='attack'&&o.target?.alive?o.target:nearestZ(u.x,u.y,u.range+u.r);
+    if(!target)return;
+    const d=target.siegeStructure?rectDist(u.x,u.y,target):dist(u.x,u.y,target.x,target.y)-target.r;
+    if(d>u.range){if(o.type==='attack'){const p=target.siegeStructure?approach(target,u,100):target;uMove(u,p.x,p.y,dt);}return;}
+    u.face=Math.atan2(target.y-u.y,target.x-u.x);
+    if(u.cd<=0&&G.souls>=1){G.souls--;u.cd=u.atkCd;u.shotFlash=.18;const muzzle=window.__game.engineArt?.muzzle(u)||{x:u.x,y:u.y-25};projs.push({kind:'mbolt',x:muzzle.x,y:muzzle.y,target,spd:320,dmg:u.dmg*(target.siegeStructure?2.5:1),src:'minion',by:u,splash:0});sfx('catapult',u.x,u.y,.4);}
+  }
+  old.updateUnit=updateUnit;
+  updateUnit=function(u,dt) {
+    if(u.utype==='hero')u.healClock=Math.max(0,(u.healClock||0)-dt);
+    if(!liveSiege()||u.dead)return old.updateUnit(u,dt);
+    if(u.host)return passengerTick(u,dt);
+    if(u.engine)return engineTick(u,dt);
+    if(general(u))return generalTick(u,dt);
+    if(u.order.type==='regroup'||u.order.type==='garrison'){
+      const o=u.order;u.flash=Math.max(0,u.flash-dt);u.rise=Math.max(0,(u.rise||0)-dt);u.cd-=dt;
+      if(uMove(u,o.x,o.y,dt))u.order={type:'hold'};return;
+    }
+    if(u.utype==='shade'){
+      const o=u.order;u.flash=Math.max(0,u.flash-dt);u.rise=0;
+      if(o.x!=null&&uMove(u,o.x,o.y,dt))u.order={type:'hold'};return;
+    }
+    if(u.utype==='boneEngineer'){
+      u.repairClock=(u.repairClock||0)-dt;
+      if(u.repairClock<=0&&G.gold>=3){
+        u.repairClock=1;
+        const target=[...units.filter(v=>!v.dead&&v.engine),...buildings.filter(ownBuilding)].find(v=>v.hp<v.maxHp&&dist(v.x,v.y,u.x,u.y)<135);
+        if(target){G.gold-=3;target.hp=Math.min(target.maxHp,target.hp+20);}
+      }
+    }
+    return old.updateUnit(u,dt);
+  };
+  old.spawnThrall=spawnThrall;
+  spawnThrall=function(...args){
+    if(liveSiege()&&(troopCount()>=LIMITS.army||(general(args[2]||{})&&squad(args[2]).length>=LIMITS.detachment)))return null;
+    const u=old.spawnThrall(...args);
+    if(u&&liveSiege()&&general(args[2]||{})){u.commander=args[2];u.source='general';u.unranked=true;delete u.rank;}
+    return u;
+  };
+  old.summon=summon;
+  summon=function(h,type,n,r){if(liveSiege()){n=Math.min(n,LIMITS.army-troopCount());if(n<=0){notify('Army supply is full.');return false;}}return old.summon(h,type,n,r);};
+  old.armyOfDead=armyOfDead;
+  armyOfDead=function(h,l){if(liveSiege()&&troopCount()+armyN(l)>LIMITS.army){notify('Make room in army supply before raising the temporary army.');return;}return old.armyOfDead(h,l);};
+  old.tryMove=tryMove;
+  tryMove=function(e,mx,my){if(e.host)return;return old.tryMove(e,mx,my);};
+  old.unitAt=unitAt;
+  unitAt=function(w){const aboard=units.filter(u=>!u.host);const all=units;try{units=aboard;return old.unitAt(w);}finally{units=all;}};
+  old.killU=killU;
+  killU=function(u) {
+    if(u.engine){unload(u);for(const p of u.passengers||[])delete p.host;}
+    if(u.host)u.host.passengers=u.host.passengers.filter(v=>v!==u);
+    for(const v of squad(u)){v.commander=null;v.source='orphan';v.order={type:'guard',x:v.x,y:v.y};}
+    old.killU(u);
+  };
+
+  function enemyThink() {
+    const s=G.siege,m=mission();
+    // Knowledge comes from enemy observation, not the player's hidden positions.
+    for(const b of buildings)if(b.alive&&zombies.some(z=>z.alive&&!z.siegeStructure&&dist(z.x,z.y,b.x,b.y)<400)){
+      let entry=s.intel.find(i=>i.tx===b.tx&&i.ty===b.ty);if(!entry){entry={tx:b.tx,ty:b.ty,type:b.type,x:b.x,y:b.y};s.intel.push(entry);}entry.seen=G.time;
+    }
+    s.intel=s.intel.filter(i=>G.time-i.seen<100);
+    const visibleThreats=units.filter(u=>!u.dead&&!u.host&&zombies.some(z=>z.alive&&dist(z.x,z.y,u.x,u.y)<380));
+    const machines=visibleThreats.filter(u=>u.engine);
+    const pressure=visibleThreats.filter(u=>dist(u.x,u.y,124*T,64*T)<650).length;
+    if(s.sortie<=0&&s.reserve>=6&&activeEnemies()<LIMITS.enemies-6){
+      let target=null,reason='';
+      if(machines.length){target=machines[0];reason='Sortie: destroy the siege machines';}
+      else{
+        const wells=s.intel.filter(i=>i.type==='harvester').map(i=>({...i,guards:units.filter(u=>!u.dead&&dist(u.x,u.y,i.x,i.y)<230).length})).sort((a,b)=>a.guards-b.guards);
+        if(wells.length&&(m.style==='raider'||wells[0].guards<6)){target=wells[0];reason='Raid: exposed soul harvester';}
+        else if(m.style==='aggressive'&&s.intel.some(i=>i.type==='base')){target=s.intel.find(i=>i.type==='base');reason='Assault: the Necropolis has been located';}
+        else if(pressure>0){target=visibleThreats.find(u=>dist(u.x,u.y,124*T,64*T)<650);reason='Sortie: drive back the besiegers';}
+      }
+      if(target){
+        const n=m.style==='aggressive'?10:8;
+        for(let k=0;k<n&&s.reserve>0;k++){
+          const z=guard(m.style==='raider'?'hound':m.mix[k%m.mix.length],120*T,(60+k%6)*T,120*T,64*T,'raid');
+          if(z){z.raidTarget={x:target.x,y:target.y,tx:target.tx,ty:target.ty};s.reserve--;}
+        }
+        s.lastAction=reason;s.sortie=m.style==='aggressive'?28:45;notify(`${m.name}: ${reason.toLowerCase()}`);
+      }else{s.lastAction='Holding reserves; no exposed target observed';s.sortie=8;}
+    }
+    if(m.style==='fortifier'&&s.battery?.alive){
+      const damaged=zombies.filter(z=>z.alive&&z.siegeStructure&&z.hp<z.maxHp&&!visibleThreats.some(u=>dist(u.x,u.y,z.x,z.y)<300));
+      for(const z of damaged.slice(0,3)){z.hp=Math.min(z.maxHp,z.hp+z.maxHp*.012);for(let y=z.ty;y<z.ty+z.size;y++)for(let x=z.tx;x<z.tx+z.size;x++)if(bAt[I(x,y)]?.siegeEnemy===z)bAt[I(x,y)].hp=z.hp;}
+      if(damaged.length)s.lastAction='Repairing sheltered defences through the soul battery';
+    }
+    if(s.breached&&pressure>0)s.lastAction='Falling back to the inner defensive line';
+  }
+  function enemyMove(z,p,dt) {
+    // Reuse the army path cache without giving the enemy player-only orders or abilities.
+    const speed=z.speed;z.speed=z.spd;try{uMove(z,p.x,p.y,dt);}finally{z.speed=speed;}
+  }
+  function hostileShot(z,target) {
+    if(!target||target.dead||target.alive===false)return;
+    if(target.wallLevel&&!z.def.ranged&&!z.siegeGeneral&&!z.siegeStructure)target=wallAtTile(tileAt(target.x,target.y))||target;
+    hurtP(target,z.dmg);
+    if(inView(z.x,z.y,100)||inView(target.x,target.y,100))zaps.push({t:.16,pts:[[z.x,z.y-25],[target.x,target.y-10]]});
+  }
+  old.updateZombie=updateZombie;
+  updateZombie=function(z,dt) {
+    if(!liveSiege())return old.updateZombie(z,dt);
+    if(!z.alive||G.siege.won)return;z.flash=Math.max(0,z.flash-dt);z.cd-=dt;z.rise=Math.max(0,(z.rise||0)-dt);
+    if(z.rise>0)return;
+    if(z.stunT>0){z.stunT-=dt;return;}
+    if(z.slowT>0)z.slowT-=dt;
+    if(z.siegeStructure){
+      if(z.weaponRange&&z.cd<=0){const t=nearestU(z.x,z.y,z.weaponRange);if(t){z.cd=z.weaponRate||2.6;hostileShot(z,t);}}
+      return;
+    }
+    z.orderClock=(z.orderClock||0)-dt;
+    if(z.orderClock<=0){z.orderClock=.3+Math.random()*.15;z.siegeTarget=nearestU(z.x,z.y,z.siegeGeneral?360:z.encampmentId?360:230);}
+    if(z.siegeTarget?.dead)z.siegeTarget=null;
+    if(z.siegeGeneral){
+      const t=z.siegeTarget;
+      if(t){const d=dist(z.x,z.y,t.x,t.y);if(d<190){const p=point(z.x+(z.x-t.x)/(d||1)*100,z.y+(z.y-t.y)/(d||1)*100);enemyMove(z,p,dt);}if(d<330&&z.cd<=0){z.cd=2;hostileShot(z,t);}}
+      else if(dist(z.x,z.y,z.homeX,z.homeY)>40)enemyMove(z,{x:z.homeX,y:z.homeY},dt);
+      return;
+    }
+    const t=z.siegeTarget;
+    if(t&&(z.task==='raid'||dist(t.x,t.y,z.homeX,z.homeY)<(z.encampmentId?600:390))){
+      const range=z.def.ranged?z.def.ranged.range*T:z.r+t.r+8;
+      if(dist(z.x,z.y,t.x,t.y)<=range){if(z.cd<=0){z.cd=z.def.cd||1.1;hostileShot(z,t);}return;}
+      enemyMove(z,t,dt);return;
+    }
+    if(z.task==='raid'&&z.raidTarget){
+      const rt=z.raidTarget,b=buildings.find(b=>b.alive&&dist(b.x,b.y,rt.x,rt.y)<70);
+      if(b&&rectDist(z.x,z.y,b)<z.r+18){if(z.cd<=0){z.cd=1.2;hostileShot(z,b);}return;}
+      if(dist(z.x,z.y,rt.x,rt.y)<70&&!b){z.task='guard';z.raidTarget=null;return;}
+      const p=b?{x:b.x,y:b.y+b.size*T/2+z.r+6}:rt;enemyMove(z,p,dt);return;
+    }
+    if(z.task==='patrol'){
+      const stops=[G.wells[0],G.wells[2],G.wells[3],G.wells[4]],p=stops[(z.patrolIndex||0)%stops.length];
+      if(dist(z.x,z.y,p.x,p.y)<75)z.patrolIndex=((z.patrolIndex||0)+1)%stops.length;
+      else enemyMove(z,p,dt);return;
+    }
+    if(dist(z.x,z.y,z.homeX,z.homeY)>60)enemyMove(z,{x:z.homeX,y:z.homeY},dt);
+    else{z.vx=z.vy=0;}
+  };
+  old.hurtZ=hurtZ;
+  hurtZ=function(z,amount,src,pierce,by) {
+    if(liveSiege()&&z.encampmentId&&z.alive){
+      const camp=G.siege.encampments?.find(c=>c.id===z.encampmentId);
+      if(camp){camp.alertUntil=G.time+12;const attacker=by&&!by.dead?by:src==='hero'?G.hero:null;
+        if(attacker)for(const e of zombies)if(e.alive&&e.encampmentId===camp.id&&!e.siegeStructure){e.siegeTarget=attacker;e.orderClock=.8;}}
+    }
+    if(liveSiege()&&G.siege.battery?.alive){if(z.siegeStructure==='heart')amount*=.25;else if(z.siegeGeneral)amount*=.65;}
+    if(liveSiege()&&z.siegeStructure&&(by?.commander||by)?.honours?.includes('Gatebreaker'))amount*=1.05;
+    return old.hurtZ(z,amount,src,pierce,by);
+  };
+  old.killZ=killZ;
+  killZ=function(z,src) {
+    if(!liveSiege())return old.killZ(z,src);
+    const s=G.siege;
+    if(z.siegeGeneral||z.siegeStructure){
+      if(!z.alive)return;z.alive=false;G.kills++;
+      const objectiveXP=z.encampmentId?(z.siegeStructure==='outpost'?400:60):z.siegeGeneral?2500:z.siegeStructure==='heart'?1800:z.siegeStructure==='wall'?450:900;
+      for(const u of units)if(!u.dead&&!u.unranked&&!u.temp&&(u.rank||0)>=MAJOR&&dist(u.x,u.y,z.x,z.y)<800)giveMinionXP(u,objectiveXP);
+      if(z.siegeStructure){clearOccupancy(z);G.gold+=z.siegeStructure==='wall'?15:100;
+        if(z.siegeStructure==='gate'||z.siegeStructure==='wall'){
+          if(!s.breached){
+            s.breached=true;s.sortie=0;
+            for(const e of zombies)if(e.alive&&e.siegeSoldier&&e.task==='guard'&&e.homeX>122*T){e.homeX=138*T;e.homeY=(60+Math.floor(Math.random()*12))*T;}
+            const count=Math.min(mission().style==='king'?18:8,s.reserve);
+            for(let k=0;k<count;k++){if(fortifyGuard(guard(mission().mix[k%mission().mix.length],(135+k%5)*T,(65+Math.floor(k/5))*T,138*T,66*T)))s.reserve--;}
+            notify('A breach is open. The enemy is forming an inner defensive line.');
+          }
+          const credited=z.lastBy?.commander||z.lastBy;
+          if(credited&&!credited.unranked){credited.gateBreaks=(credited.gateBreaks||0)+1;if(credited.gateBreaks>=3){credited.honours||=[];if(!credited.honours.includes('Gatebreaker'))credited.honours.push('Gatebreaker');}}
+          if(mission().style==='fanatic')for(const e of zombies)if(e.alive&&!e.siegeStructure&&dist(e.x,e.y,s.heart.x,s.heart.y)<550)e.dmg*=1.025;
+        }
+      } else {
+        G.gold+=600;G.souls+=30;giveXP(500);
+        dropChest(z.x,z.y,6);
+        if(s.mission===MISSIONS.length-1){const c=chests[chests.length-1];delete c.siegeLoot;pinLoot(c,'king');}
+        notify(`${mission().name} defeated: equipment, gold and souls. Their binding cannot be claimed.`);
+      }
+      ring(z.x,z.y,z.r+25,'rgba(200,150,90,.8)',.8,4);burst(z.x,z.y,16,'rgba(170,150,120,1)',80,.7,3);
+      if(!s.general.alive&&!s.heart.alive)completeSiege();
+      return;
+    }
+    if(z.defender&&mission().style==='resurrector'&&s.crypt?.alive&&s.recycled<30){s.recycled++;s.reserve++;}
+    if(z.lastBy?.commander&&!z.lastBy.commander.dead)giveMinionXP(z.lastBy.commander,z.bounty*6);
+    old.killZ(z,src);
+  };
+  old.updateWaves=updateWaves;
+  updateWaves=function(dt){if(liveSiege())return;return old.updateWaves(dt);};
+  old.startWave=startWave;
+  startWave=function(){if(liveSiege())return;return old.startWave();};
+  old.v5Tick=v5Tick;
+  v5Tick=function(dt) {
+    if(!liveSiege())return old.v5Tick(dt);
+    const s=G.siege;if(s.won)return;
+    harvTick(dt);encampmentTick(dt);if(typeof v5SkillTick==='function')v5SkillTick(dt);
+    for(const b of buildings)if(b.alive&&b.type==='harvester'&&b.built>=1){
+      const w=G.wells[b.wi];if(w?.amt>0){s.soulFraction=(s.soulFraction||0)+w.soulRate*dt*powerEff();const n=Math.floor(s.soulFraction);if(n){G.souls+=n;s.soulFraction-=n;}}
+    }
+    s.think-=dt;s.sortie-=dt;s.reinforce-=dt;
+    s.autosaveClock=(s.autosaveClock||0)+dt;
+    if(s.autosaveClock>=120){s.autosaveClock=0;saveGame('auto',`Stronghold ${s.mission+1} · campaign`);}
+    if(s.think<=0){s.think=3.2;enemyThink();}
+    if(s.reinforce<=0){
+      s.reinforce=mission().style==='resurrector'?10:14;
+      if(s.crypt?.alive&&s.reserve>0&&activeEnemies()<LIMITS.enemies){for(let k=0;k<4&&s.reserve>0;k++){if(fortifyGuard(guard(mission().mix[k%mission().mix.length],132*T+k*30,70*T,132*T,66*T)))s.reserve--;}}
+    }
+    uiClock-=dt;if(uiClock<=0){uiClock=.25;refreshUI();}
+  };
+  old.update=update;
+  update=function(dt){pathBudget=8;return old.update(dt);};
+  // Campaign defenders follow their own orders through the shared route cache.
+  // The old "all roads lead to the Necropolis" field is only for Act I/legacy waves.
+  old.computeFlow=computeFlow;
+  computeFlow=function(){
+    if(liveSiege()){G.flowDirty=false;FJ563=null;return;}
+    return old.computeFlow();
+  };
+  old.flowTick=flowTick563;
+  flowTick563=function(){
+    if(liveSiege()){G.flowDirty=false;FJ563=null;return;}
+    return old.flowTick();
+  };
+  old.placeBuilding=placeBuilding;
+  placeBuilding=function(...args){const b=old.placeBuilding(...args);invalidateRoutes();return b;};
+  old.destroyBuilding=destroyBuilding;
+  destroyBuilding=function(b){old.destroyBuilding(b);invalidateRoutes();};
+
+  function completeSiege() {
+    const s=G.siege;if(s.won||G.mode!=='play'||!G.base?.alive)return;
+    s.won=true;G.won=true;G.victoryShown=true;G.paused=true;
+    if(!s.completed.includes(s.mission))s.completed.push(s.mission);
+    showOverlay('win');
+  }
+  function nextStronghold() {
+    if(!liveSiege()||!G.siege.won||G.siege.mission>=MISSIONS.length-1)return false;
+    const c=act2Carry();
+    // The same save/transfer format is used for map transitions and Act I's ending.
+    newGame(false,(G.mseed+104729)|0);G.a2carry=c;chooseDoctrine(c.doc);$('ov').style.display='none';centerOn(21*T,66*T);
+    notify('Choose a Necropolis site in the western foothold. Your surviving veterans march with you.');return true;
+  }
+
+  // Purpose-built, small canvas art: the large concept images are never loaded into the battle.
+  function drawBone(x,y,r=3){ctx.fillStyle='#d9ccb0';ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();ctx.fillStyle='#352a38';ctx.fillRect(x-r*.55,y-r*.15,r*.35,r*.4);ctx.fillRect(x+r*.2,y-r*.15,r*.35,r*.4);}
+  function crystal(x,y,size=8,col='#b38dff'){
+    ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(x,y-size);ctx.lineTo(x+size*.6,y);ctx.lineTo(x,y+size*.5);ctx.lineTo(x-size*.6,y);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#e3d2ff';ctx.beginPath();ctx.moveTo(x,y-size);ctx.lineTo(x,y+size*.5);ctx.lineTo(x-size*.6,y);ctx.closePath();ctx.fill();
+  }
+  function buildingArt(kind,x,y,size,enemy=false) {
+    const w=size*T*.8,h=kind==='heart'?100:kind==='tower'?85:kind==='outpost'?72:kind==='wall'||kind==='palisade'?32:58;
+    ctx.save();ctx.translate(x,y);ctx.fillStyle='#0006';ctx.beginPath();ctx.ellipse(0,7,w*.65,14,0,0,7);ctx.fill();
+    ctx.fillStyle='#25212c';ctx.strokeStyle='#84765c';ctx.lineWidth=2;ctx.fillRect(-w/2,-h,w,h+7);ctx.strokeRect(-w/2,-h,w,h+7);
+    ctx.fillStyle='#403644';ctx.fillRect(0,-h,w/2,h+7);
+    ctx.strokeStyle='#c9ba98';ctx.lineWidth=4;
+    for(let i=0;i<4;i++){const xx=-w/2+5+i*(w-10)/3;ctx.beginPath();ctx.moveTo(xx,5);ctx.quadraticCurveTo(xx-8,-h*.6,xx,-h-7);ctx.stroke();drawBone(xx,-h-6,4);}
+    if(kind==='wall'||kind==='palisade'){ctx.fillStyle='#c0b092';for(let xx=-w/2;xx<w/2;xx+=13)ctx.fillRect(xx,-h-8,8,10);}
+    else if(kind==='outpost'){
+      ctx.fillStyle='#100d15';ctx.fillRect(-w*.32,-38,w*.64,44);
+      ctx.strokeStyle='#c0b092';ctx.lineWidth=4;
+      for(const side of [-1,1]){ctx.beginPath();ctx.moveTo(side*w*.4,7);ctx.lineTo(side*w*.4,-h-6);ctx.stroke();drawBone(side*w*.4,-h-6,5);}
+      ctx.fillStyle='#80715c';ctx.fillRect(-w*.52,-h,w*1.04,9);drawBone(0,-h-10,9);
+      ctx.strokeStyle='#b7a283';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(w*.35,-h);ctx.lineTo(w*.35,-h-37);ctx.stroke();
+      ctx.fillStyle='#8e343e';ctx.beginPath();ctx.moveTo(w*.35,-h-37);ctx.lineTo(w*.35+24,-h-31);ctx.lineTo(w*.35+16,-h-17);ctx.lineTo(w*.35,-h-20);ctx.fill();
+    }
+    else if(kind==='gate'){ctx.fillStyle='#100c15';ctx.fillRect(-w*.25,-h*.8,w*.5,h*.8+6);ctx.strokeStyle='#a4916e';ctx.lineWidth=3;for(let xx=-w*.22;xx<=w*.22;xx+=9){ctx.beginPath();ctx.moveTo(xx,-h*.78);ctx.lineTo(xx,5);ctx.stroke();}}
+    else if(kind==='crypt'||kind==='barracks'){ctx.fillStyle='#0d0a12';ctx.beginPath();ctx.arc(0,-10,18,Math.PI,0);ctx.lineTo(18,6);ctx.lineTo(-18,6);ctx.closePath();ctx.fill();drawBone(0,-h+15,10);ctx.fillStyle=enemy?'#ff805e':'#9fe36d';ctx.fillRect(-8,-18,16,3);}
+    else if(kind==='workshop'){ctx.strokeStyle='#b4a68d';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(-20,-8);ctx.lineTo(0,-43);ctx.lineTo(20,-8);ctx.stroke();crystal(0,-h+8,10);}
+    else {crystal(0,-h-4,kind==='heart'?20:12,enemy?'#ff8976':'#bb98ff');drawBone(0,-h*.48,kind==='heart'?15:10);}
+    ctx.restore();
+  }
+  const rawBuildingArt=buildingArt,buildingSprites=new Map();
+  buildingArt=function(kind,x,y,size,enemy=false){
+    const key=`${kind}:${size}:${enemy}`;let sprite=buildingSprites.get(key);
+    if(!sprite){
+      const w=Math.ceil(size*T*1.5+12),c=mkCanvas(w,170),previous=ctx;
+      try{ctx=c.getContext('2d');rawBuildingArt(kind,w/2,135,size,enemy);}finally{ctx=previous;}
+      sprite={c,w};buildingSprites.set(key,sprite);
+    }
+    ctx.drawImage(sprite.c,x-sprite.w/2,y-135);
+  };
+  function drawEngine(u,t) {
+    const tower=u.utype==='siegeTower',x=u.x,y=u.y,w=tower?56:78,h=tower?82:35;
+    ctx.save();ctx.translate(x,y);ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(0,12,w*.65,15,0,0,7);ctx.fill();
+    ctx.fillStyle='#27212b';ctx.strokeStyle='#b5a388';ctx.lineWidth=2;ctx.fillRect(-w/2,-h,w,h+8);ctx.strokeRect(-w/2,-h,w,h+8);
+    ctx.fillStyle='#564641';for(const side of[-1,1]){ctx.fillRect(side*w/2-8,-4,16,18);for(let k=0;k<3;k++)ctx.fillRect(side*w/2-7+k*5,-2,2,14);}
+    ctx.strokeStyle='#d1c2a1';ctx.lineWidth=4;for(const side of[-1,1]){ctx.beginPath();ctx.moveTo(side*(w/2-4),8);ctx.lineTo(side*(w/2-4),-h-3);ctx.stroke();drawBone(side*(w/2-4),-h-4,5);}
+    if(tower){ctx.strokeStyle='#c3b391';ctx.lineWidth=3;for(const yy of[-35,-67]){ctx.beginPath();ctx.moveTo(-w/2,yy);ctx.lineTo(w/2,yy);ctx.stroke();}}
+    else{ctx.fillStyle='#766957';ctx.beginPath();ctx.moveTo(-25,-5);ctx.lineTo(-15,-40);ctx.lineTo(15,-40);ctx.lineTo(25,-5);ctx.fill();}
+    crystal(0,-h-9,10);
+    ctx.save();ctx.translate(0,tower?-17:-25);ctx.rotate(u.face||0);ctx.fillStyle='#8e7c65';ctx.fillRect(0,-6,38,12);ctx.fillStyle='#c99aff';ctx.fillRect(26,-4,13,8);ctx.restore();
+    (u.passengers||[]).filter(p=>!p.dead).forEach((p,k)=>{
+      const px=(k%2?1:-1)*(tower?16:35),py=tower?-43-Math.floor(k/2)*14:-8-Math.floor(k/2)*9;
+      drawBone(px,py,4);ctx.strokeStyle='#cbbd9e';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(px,py+4);ctx.lineTo(px,py+12);ctx.moveTo(px,py+7);ctx.lineTo(px+(px>0?12:-12),py+(tower?-5:2));ctx.stroke();
+      if(tower)crystal(px+(px>0?12:-12),py-5,3);
+    });
+    if(u.selected){ctx.strokeStyle='#a9e87e';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(0,13,w*.67,18,0,0,7);ctx.stroke();}
+    ctx.restore();
+  }
+  old.drawBuilding=drawBuilding;
+  drawBuilding=function(b,t){if(b.type==='barracks'||b.type==='workshop'){buildingArt(b.type,b.x,b.y,b.size);return;}return old.drawBuilding(b,t);};
+  old.drawMinion=drawMinion;
+  drawMinion=function(u,t){
+    if(u.host)return;if(u.engine)return drawEngine(u,t);
+    if(u.utype==='shade'){ctx.save();ctx.globalAlpha=.6;ctx.fillStyle='#ad91dd';ctx.beginPath();ctx.moveTo(u.x,u.y-20);ctx.quadraticCurveTo(u.x+16,u.y,u.x+8,u.y+8);ctx.lineTo(u.x,u.y+3);ctx.lineTo(u.x-8,u.y+8);ctx.quadraticCurveTo(u.x-16,u.y,u.x,u.y-20);ctx.fill();drawBone(u.x,u.y-11,4);ctx.restore();return;}
+    return old.drawMinion(u,t);
+  };
+  // The gameplay fields for spells are separate from these cosmetic collections.
+  // Keep rank insignia and telegraphed danger; bound redundant glows, debris and numbers.
+  old.gfxApply=gfxApply563;
+  gfxApply563=function(){
+    old.gfxApply();if(!ACT2)return;
+    const high=GFX563.tier==='high',low=GFX563.tier==='low';
+    GFX563.partCap=high?300:low?100:180;GFX563.fxCap=high?160:low?50:90;
+    GFX563.txtCap=high?60:low?20:35;GFX563.corpseCap=high?160:80;
+  };
+  gfxApply563();
+  let glowBudget=60;
+  old.drawGlow=drawGlow;
+  drawGlow=function(...args){if(liveSiege()&&glowBudget--<=0)return;return old.drawGlow(...args);};
+  old.ftext=ftext;
+  ftext=function(x,y,text,...args){
+    if(liveSiege()&&/^\d+(?:\.\d+)?$/.test(String(text))){
+      const selected=G.selE||G.sel[0];
+      if(!selected||dist(x,y,selected.x,selected.y)>90)return;
+    }
+    return old.ftext(x,y,text,...args);
+  };
+  old.drawFx54=drawFx54;
+  drawFx54=function(t){
+    if(liveSiege()){
+      for(let i=FX54.length-1;i>=0;i--)if(!inView(FX54[i].x,FX54[i].y,180))FX54.splice(i,1);
+      if(FX54.length>GFX563.fxCap)FX54.splice(0,FX54.length-GFX563.fxCap);
+    }
+    return old.drawFx54(t);
+  };
+  old.render=render;
+  render=function(){
+    glowBudget=GFX563.tier==='high'?90:GFX563.tier==='low'?30:55;
+    if(liveSiege()){
+      if(rings.length>48)rings.splice(0,rings.length-48);
+      if(zaps.length>24)zaps.splice(0,zaps.length-24);
+    }
+    return old.render();
+  };
+  old.drawZombie=drawZombie;
+  drawZombie=function(z,t){
+    if(z.siegeStructure){buildingArt(z.siegeStructure,z.x,z.y,z.size,true);if(z.hp<z.maxHp)bar(z.x,z.y-z.size*T*.8,55,z.hp/z.maxHp,'#d46d60',4);return;}
+    if(z.siegeGeneral){
+      const proxy={...z,type:mission().unit,def:{...z.def,name:z.name},boss:true};old.drawZombie(proxy,t);
+      bar(z.x,z.y-70,75,z.hp/z.maxHp,'#e46a5a',5);ctx.fillStyle='#ffcf9a';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.fillText(z.name,z.x,z.y-78);return;
+    }return old.drawZombie(z,t);
+  };
+  old.zombieAt=zombieAt;
+  zombieAt=function(w){if(liveSiege())for(const z of zombies)if(z.alive&&z.siegeStructure&&z.vis&&!z.hidden&&Math.abs(w.x-z.x)<z.size*T/2&&w.y>z.y-z.size*T&&w.y<z.y+z.size*T/2)return z;return old.zombieAt(w);};
+  old.updateVision=updateVision;
+  updateVision=function(){
+    if(!liveSiege())return old.updateVision();
+    VIS.fill(0);
+    const circles=new Map(),shrouds=zombies.filter(z=>z.alive&&z.type==='shroud'&&!z.hidden);
+    const add=(x,y,r)=>{
+      if(shrouds.some(z=>dist(z.x,z.y,x,y)<260+r*.3))r*=.7;
+      const bx=Math.floor(x/128),by=Math.floor(y/128),key=bx+','+by;
+      const prev=circles.get(key);if(!prev||prev.r<r)circles.set(key,{x:bx*128+64,y:by*128+64,r});
+    };
+    for(const u of units)if(!u.dead&&!u.host){const r=u.utype==='hero'?SIGHT.hero:u.utype==='shade'?SIGHT.scout:u.engine?SIGHT.machine:general(u)?SIGHT.general:u.utype==='rboss'?SIGHT.boss:SIGHT.army;add(u.x,u.y,r);}
+    for(const b of buildings)if(b.alive){const r=b.type==='base'?SIGHT.base:b.type==='harvester'?SIGHT.harvester:b.type==='wall'?160:b.type==='pylon'?240:SIGHT.building;add(b.x,b.y,r);}
+    for(const c of circles.values())reveal(c.x,c.y,c.r+91);
+    for(const z of zombies)z.vis=z.alive&&visAt(z.x,z.y);
+    const known=G.siege.knownStructures ||= {};
+    const present=new Set();
+    for(const z of zombies)if(z.alive&&z.siegeStructure){
+      const key=z.tx+','+z.ty;present.add(key);
+      if(z.vis)known[key]={kind:z.siegeStructure,tx:z.tx,ty:z.ty,x:z.x,y:z.y,size:z.size};
+    }
+    for(const [key,z]of Object.entries(known))if(visAt(z.x,z.y)&&!present.has(key))delete known[key];
+    revealLairs();G.fogDirty=true;
+  };
+  old.drawDecals52=drawDecals52;
+  drawDecals52=function(t){
+    old.drawDecals52(t);
+    if(!liveSiege())return;
+    ctx.save();ctx.globalAlpha=.55;
+    for(const z of Object.values(G.siege.knownStructures||{}))if(!visAt(z.x,z.y)&&inView(z.x,z.y,160))buildingArt(z.kind,z.x,z.y,z.size,true);
+    ctx.restore();
+  };
+  old.redrawFog=redrawFog;
+  redrawFog=function(){
+    if(!liveSiege())return old.redrawFog();
+    const d=fogImg.data;
+    for(let i=0;i<N;i++){const k=i*4;d[k]=explored[i]?18:0;d[k+1]=explored[i]?22:0;d[k+2]=explored[i]?32:0;d[k+3]=VIS[i]?0:explored[i]?55:255;}
+    fogG.putImageData(fogImg,0,0);G.fogDirty=false;
+  };
+  old.drawMini=drawMini;
+  drawMini=function(t){
+    old.drawMini(t);if(!ACT2)return;
+    const sx=240/WPX,sy=182/HPX;
+    mg.save();mg.strokeStyle='#d5bd7a';mg.lineWidth=1;mg.strokeRect(12*T*sx,52*T*sy,18*T*sx,30*T*sy);
+    mg.fillStyle='#df775f';mg.fillRect(137*T*sx-3,64*T*sy-3,6,6);
+    if(liveSiege()){
+      for(const w of G.wells){if(!explored[tileAt(w.x,w.y)])continue;const owned=buildings.some(b=>b.alive&&b.type==='harvester'&&b.wi===G.wells.indexOf(w));mg.fillStyle=owned?'#9fe36d':'#8ecce8';mg.beginPath();mg.arc(w.x*sx,w.y*sy,2.5,0,7);mg.fill();}
+      for(const u of units)if(u.routeIssue&&!u.dead){const x=u.x*sx,y=u.y*sy;mg.strokeStyle='#ff5548';mg.beginPath();mg.moveTo(x-3,y-3);mg.lineTo(x+3,y+3);mg.moveTo(x+3,y-3);mg.lineTo(x-3,y+3);mg.stroke();}
+      const r=G.siege.rally;if(r){mg.strokeStyle='#a9e87e';mg.beginPath();mg.moveTo(r.x*sx,r.y*sy+5);mg.lineTo(r.x*sx,r.y*sy-5);mg.lineTo(r.x*sx+5,r.y*sy-3);mg.stroke();}
+    }mg.restore();
+  };
+
+  const style=document.createElement('style');style.textContent=`
+    #siegeCommand{position:absolute;left:8px;top:86px;width:300px;max-height:calc(100vh - 330px);overflow:auto;z-index:12;padding:10px;box-sizing:border-box;color:#d9ccaa;font:12px/1.45 Georgia,serif}
+    #siegeCommand h3{margin:0;color:#e1c98f;font-size:15px}#siegeCommand .scrow{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}#siegeCommand .btn{font-size:10px;padding:5px 7px}#siegeCommand small{color:#b2a8ba}
+    #siegeCommand hr{border:0;border-top:1px solid #655136;margin:8px 0}#siegeCommand select{background:#19121f;color:#ddd0ae;border:1px solid #806b43;font:12px Georgia;padding:4px}
+    #siegeCommand details>summary{cursor:pointer;color:#d8bd7a}#siegeCommand .muted{color:#a69aaf}#siegeCommand #scCompact{float:right}#siegeCommand.compact #scBody{display:none}
+    #siegeCommand .scstat{font-variant-numeric:tabular-nums}#siegeCommand .scprogress{height:3px;background:#322837;margin:5px 0}#siegeCommand .scprogress i{display:block;height:3px;background:#a9c782}
+    @media(max-width:1000px){#siegeCommand{width:245px;top:105px;max-height:calc(100vh - 360px)}}`;
+  document.head.appendChild(style);
+  const panel=document.createElement('section');panel.id='siegeCommand';panel.className='panel';panel.style.display='none';document.body.appendChild(panel);
+  const healButton=document.createElement('button');healButton.id='necroHeal';healButton.className='btn';healButton.textContent='Mend [8]';healButton.title='Restore 24% health to nearby allied units. 55 mana, 9s cooldown. Does not repair machines or buildings.';
+  healButton.onclick=()=>{if(!heal(G.hero))notify('Mend needs 55 mana, a ready cooldown and a wounded ally nearby.');};
+  $('top').appendChild(healButton);
+  function regroup() {
+    if(!liveSiege())return;const r=G.siege.rally;
+    const list=units.filter(u=>!u.dead&&u.utype!=='hero'&&!u.host);
+    list.forEach((u,k)=>{
+      const p=freePoint(r.x+(k%10-4.5)*26,r.y+(Math.floor(k/10)-Math.floor(list.length/20))*26,k)||r;
+      if(general(u)){u.command={type:'defend',x:p.x,y:p.y};u.commandDestination=p;u.commandClock=0;}
+      else u.order={type:'regroup',x:p.x,y:p.y};u.navGoal=null;
+    });notify('Army regrouping at the rally point.');
+  }
+  function refreshUI(force=false) {
+    panel.style.display=liveSiege()&&G.mode==='play'?'block':'none';
+    if(!liveSiege())return;
+    const top=$('top').getBoundingClientRect().bottom+8;
+    panel.style.top=top+'px';
+    const bossTop=rbEl.children.length&&rbEl.style.display!=='none'?rbEl.getBoundingClientRect().top:innerHeight-330;
+    panel.style.maxHeight=Math.max(150,Math.min(innerHeight-330,bossTop-8)-top)+'px';
+    const s=G.siege,m=mission(),selected=G.sel.filter(u=>!u.dead),g=selected.find(general),engine=selected.find(u=>u.engine),b=G.selB;
+    const productionBuilding=b&&['barracks','workshop'].includes(b.type)?b:null;
+    const owned=G.wells.filter((w,i)=>buildings.some(b=>b.alive&&b.type==='harvester'&&b.wi===i&&w.amt>0)).length;
+    let context='';
+    if(g){const n=squad(g).length;context=`<hr><b>${escape(g.bname||MINIONS[g.utype].name)} · ${escape(RANKS[g.rank][0])}</b><div>${n}/20 troops · ${Math.floor(g.generalMana||0)} command mana${g.withdrawing?' · Withdrawing':''}</div><div class="scrow">${['defend','siege','garrison','assault'].map(t=>`<button class="btn" data-command="${t}">${t}</button>`).join('')}</div><div class="scrow"><label>Mages <select id="scMix">${[0,4,8,12,16,20].map(n=>`<option value="${n}" ${g.mageShare===n?'selected':''}>${n} / 20</option>`).join('')}</select></label></div><small>Order: ${escape(g.command?.type||'defend')} · each new mage costs 2 souls; skeleton 1.${g.rank>=17?' Lesser Mend: 35 mana.':''}</small>${g.honours?.length?`<div>${g.honours.map(escape).join(' · ')}</div>`:''}`;}
+    else if(engine){const d=ENGINE[engine.utype];context=`<hr><b>${d.name}</b><div>${engine.passengers.filter(u=>!u.dead).length}/${d.capacity} ${d.passenger==='mage'?'mages':'skeletons'} aboard · 1 soul per cannon shot</div><div class="scrow"><button class="btn" id="scLoad">Load nearby</button><button class="btn" id="scUnload">Unload</button></div>`;}
+    else if(productionBuilding){
+      const types=b.type==='workshop'?['siegeTower','assaultTank']:['warrior','mage','shade','boneEngineer'];
+      context=`<hr><b>${TOWERS[b.type].name}</b><div class="scrow">${types.map(t=>`<button class="btn" data-train="${t}" title="${TRAIN[t].time}s to train">${MINIONS[t].name}<br>${TRAIN[t].gold}g · ${TRAIN[t].souls} souls</button>`).join('')}</div><div>${b.training?`Training ${MINIONS[b.training.type].name}: ${Math.ceil(b.training.remaining)}s`:'Idle'} · Queue ${(b.queue||[]).length}/8</div><div class="scrow"><button class="btn" id="scRepeat">Repeat: ${b.repeat?'on':'off'}</button><button class="btn" id="scCancel">Clear waiting queue</button><button class="btn" id="scProdRally">Set rally</button></div><small>Resources are charged when training starts. Waiting queues pause at supply limits.</small>`;
+    }else context='<hr><small>Select a general for army orders, a barracks to train, or a siege machine to load passengers.</small>';
+    const body=`<button class="btn" id="scCompact">${panel.classList.contains('compact')?'+':'−'}</button><h3>${escape(m.title)}</h3><div id="scBody"><div class="muted">Stronghold ${s.mission+1}/${MISSIONS.length} · ${escape(m.name)}</div><div class="scstat">Wells ${owned}/${G.wells.length} · Barracks ${units.filter(u=>!u.dead&&u.source==='barracks').length}/${LIMITS.barracks} · Machines ${units.filter(u=>!u.dead&&u.engine).length}/${LIMITS.machines}</div><div class="scprogress"><i style="width:${s.heart?.alive?s.heart.hp/s.heart.maxHp*100:0}%"></i></div><div>Throne ${s.heart?.alive?Math.ceil(s.heart.hp):'destroyed'} · General ${s.general?.alive?'alive':'defeated'}</div><small>${escape(s.lastAction)}${s.battery?.alive?' · Soul ward active':''}</small><div class="scrow"><button class="btn" id="scRally">Set rally</button><button class="btn" id="scRegroup">Regroup [F]</button><button class="btn" id="scObjective">Stronghold</button>${s.won?'<button class="btn" id="scVictory">Siege complete</button>':''}</div>${context}<details style="margin-top:8px"><summary>Orders & resources</summary><p style="margin:5px 0">${escape(m.description)}</p><div>Harvesters yield gold and souls. Troops, cannon ammunition and training consume souls. Buildings cannot be captured. Enemy generals drop loot and cannot be revived.</div><div>Ctrl+F1–F9 saves a selection; F1–F9 recalls it. Ctrl+Shift+S/L quick saves/loads. [8] casts Mend.</div><div>Red minimap crosses mark blocked routes. Click a location after choosing a general order.</div></details></div>`;
+    // Preserve focus while the player is choosing a composition; avoid replacing controls mid-click.
+    if(!force&&(panel.contains(document.activeElement)&&document.activeElement.tagName==='SELECT'))return;
+    if(panel._body===body)return;panel._body=body;panel.innerHTML=body;
+    $('scCompact').onclick=()=>{panel.classList.toggle('compact');refreshUI(true);};
+    $('scRally').onclick=()=>{targetMode={type:'rally'};notify('Click the ground to place the army rally point.');};
+    $('scRegroup').onclick=regroup;$('scObjective').onclick=()=>centerOn(138*T,65*T);
+    if($('scVictory'))$('scVictory').onclick=()=>showOverlay('win');
+    panel.querySelectorAll('[data-command]').forEach(el=>el.onclick=()=>{targetMode={type:el.dataset.command};notify(`Click a position for ${el.dataset.command}.`);});
+    if($('scMix'))$('scMix').onchange=e=>{g.mageShare=Number(e.target.value);};
+    if($('scLoad'))$('scLoad').onclick=()=>{loadPassengers(engine);refreshUI(true);};
+    if($('scUnload'))$('scUnload').onclick=()=>{unload(engine);refreshUI(true);};
+    panel.querySelectorAll('[data-train]').forEach(el=>el.onclick=()=>{queue(b,el.dataset.train);refreshUI(true);});
+    if($('scRepeat'))$('scRepeat').onclick=()=>{b.repeat=!b.repeat;refreshUI(true);};
+    if($('scCancel'))$('scCancel').onclick=()=>{b.queue=[];refreshUI(true);};
+    if($('scProdRally'))$('scProdRally').onclick=()=>{targetMode={type:'productionRally',b};notify('Click to set this building’s reinforcement rally point.');};
+  }
+  old.leftClick=leftClick;
+  leftClick=function(x,y,shift){
+    if(liveSiege()&&targetMode){const p=screenToWorld(x,y),mode=targetMode;targetMode=null;
+      if(mode.type==='rally'){const dest=freePoint(p.x,p.y);if(dest)G.siege.rally=dest;}
+      else if(mode.type==='productionRally'){if(ownBuilding(mode.b))mode.b.rally=freePoint(p.x,p.y)||p;}
+      else commandGenerals(mode.type,p.x,p.y);
+      refreshUI(true);return;
+    }return old.leftClick(x,y,shift);
+  };
+  old.rightClick=rightClick;
+  rightClick=function(...args){if(targetMode){targetMode=null;return;}return old.rightClick(...args);};
+  let lastGroup='',lastGroupTime=0;
+  addEventListener('keydown',e=>{
+    if(/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName))return;
+    if(e.key==='8'&&!e.ctrlKey&&!e.altKey&&G.mode==='play'){e.preventDefault();e.stopImmediatePropagation();healButton.click();return;}
+    if(!ACT2)return;
+    if(e.key==='Escape'&&targetMode){targetMode=null;e.stopImmediatePropagation();return;}
+    if(/^F[1-9]$/.test(e.key)&&G.mode==='play'){
+      e.preventDefault();e.stopImmediatePropagation();G.groups ||= {};
+      if(e.ctrlKey){G.groups[e.key]=G.sel.filter(u=>!u.dead&&!u.host);notify(`${e.key}: ${G.groups[e.key].length} units assigned`);}
+      else{const list=(G.groups[e.key]||[]).filter(u=>!u.dead&&units.includes(u)&&!u.host);setSel(list);if(lastGroup===e.key&&performance.now()-lastGroupTime<400&&list.length)centerOn(list.reduce((n,u)=>n+u.x,0)/list.length,list.reduce((n,u)=>n+u.y,0)/list.length);lastGroup=e.key;lastGroupTime=performance.now();}return;
+    }
+    if(e.ctrlKey&&e.shiftKey&&['s','l'].includes(e.key.toLowerCase())){e.preventDefault();e.stopImmediatePropagation();if(e.key.toLowerCase()==='s')saveGame('quick');else loadGame('quick');return;}
+    if(e.key.toLowerCase()==='f'&&!e.ctrlKey&&!e.altKey&&liveSiege()){e.preventDefault();e.stopImmediatePropagation();regroup();}
+  },true);
+  old.updateHUD=updateHUD;
+  updateHUD=function(){
+    old.updateHUD();
+    if(G.hero){healButton.disabled=G.hero.dead||G.hero.mana<55||(G.hero.healClock||0)>0;healButton.textContent=G.hero.healClock>0?`Mend ${Math.ceil(G.hero.healClock)}s`:'Mend [8]';}
+    if(!liveSiege())return;
+    $('wave').textContent=G.siege.mission+1;$('wmax').textContent=MISSIONS.length;
+    $('timer').textContent='Siege campaign';$('nextBtn').textContent='Locate stronghold';$('nextBtn').disabled=false;
+    $('nextBtn').onclick=()=>centerOn(138*T,65*T);
+    for(const el of buildEl.children)if(el.dataset.t==='merc')el.style.display='none';
+    if(G.sel.length===1&&!G.selB&&!G.selE){const u=G.sel[0],p=$('selP');if(p&&u.unranked){p.style.display='block';p.innerHTML=`<h3>${MINIONS[u.utype].name}</h3><div>Unranked · ${u.engine?'Siege machine':u.source==='general'?'General’s detachment':'Barracks reinforcement'}</div><div>${Math.ceil(u.hp)}/${Math.round(u.maxHp)} HP</div>`;}else if(p&&u.rank>=15){const max=u.rank>=LAST_GENERAL;p.style.display='block';p.innerHTML=`<h3>${escape(u.bname||MINIONS[u.utype].name)}</h3><div>${escape(RANKS[u.rank][1])}</div><div>${max?'Maximum rank':`XP ${Math.floor(u.xp)} / ${rankXP(u.rank)} → ${escape(RANKS[u.rank+1][0])}`}</div><div>HP ${Math.ceil(u.hp)}/${Math.round(u.maxHp)} · Damage ${Math.round(effDmg(u))}</div>`;}}
+    refreshUI();
+  };
+
+  old.showOverlay=showOverlay;
+  showOverlay=function(kind){
+    old.showOverlay(kind);
+    const o=$('ov');
+    if(!ACT2&&kind==='win'){
+      const b=$('act2Btn');if(b)b.textContent='Continue to Act II: The Siege Campaign';
+      const sub=o.querySelector('.sub');if(sub){const added=sub.querySelector('div');if(added)added.remove();sub.insertAdjacentHTML('beforeend','<div style="color:#d8bd7a;margin-top:8px">Take the offensive: guarded soul wells, six strongholds and the Undead King. Your hero, MAJ-and-above veterans and existing revived bosses carry over.</div>');}
+    }
+    if(!ACT2)return;
+    if(kind==='intro'){
+      let c=null;try{c=JSON.parse(localStorage.getItem(CARRY_KEY)||'null');}catch(e){}
+      o.innerHTML=`<div class="box panel" style="max-width:740px"><h1>ACT II <span>THE SIEGE CAMPAIGN</span></h1><div class="sub">The Rot King’s fall exposed the road into the enemy’s heart. Defeat five defending generals, then besiege the Undead King.</div><p>One stronghold per map. Secure guarded soul wells, protect your harvesters, raise detachments and bring siege machines to the breach. Enemy generals react to what they can observe.</p><p>${c?`Carry-over: hero level ${c.hero.level}, ${c.army.filter(a=>(a.rank||0)>=MAJOR||a.t==='rboss').length} veterans and revived bosses.`:'Veteran start: level 20 necromancer, a one-star general, two officers, 3,500 gold and 100 souls.'}</p><p>Barracks and a workshop are included at your foothold. [8] heals nearby allies using mana. Mercenaries and capturable buildings are unavailable.</p><div class="cta"><button class="btn" id="siegeBegin">Begin the campaign</button><button class="btn" id="siegeLoad">Load game</button><button class="btn" id="siegeBack">Act I</button></div></div>`;
+      $('siegeBegin').onclick=()=>{newGame(false);G.a2carry=c;chooseDoctrine(c?.doc||'commander');o.style.display='none';centerOn(21*T,66*T);notify('Raise your Necropolis in the western foothold marked on the minimap.');};
+      $('siegeLoad').onclick=openMenu;$('siegeBack').onclick=()=>location.href=actURL(false);
+    }
+    if(kind==='win'&&G.siege){
+      const final=G.siege.mission===MISSIONS.length-1;
+      o.innerHTML=`<div class="box panel"><h1>${final?'THE KING HAS FALLEN':'STRONGHOLD BROKEN'}</h1><div class="sub">${escape(mission().name)} defeated. The throne is destroyed.</div><p>${final?'Your army has conquered the heart of the enemy.':`The road to ${escape(MISSIONS[G.siege.mission+1].title)} is open. Your surviving MAJ-and-above veterans and revived bosses will march onward.`}</p><p>Loot remains on the battlefield. You can collect it before leaving.</p><div class="cta">${!final?'<button class="btn" id="siegeNext">March to the next stronghold</button>':''}<button class="btn" id="siegeReturn">Return to battlefield</button><button class="btn" id="siegeSave">Save campaign</button></div></div>`;
+      if($('siegeNext'))$('siegeNext').onclick=nextStronghold;
+      $('siegeReturn').onclick=()=>{o.style.display='none';G.paused=false;$('pauseBtn').textContent='⏸';};
+      $('siegeSave').onclick=()=>saveGame('quick','Siege campaign');
+    }
+    if(kind==='over'&&G.siege){
+      o.innerHTML=`<div class="box panel"><h1>FOOTHOLD <span>LOST</span></h1><div class="sub">Your Necropolis fell during the siege of ${escape(mission().title)}.</div><p>Resume from the latest autosave, or choose another saved campaign.</p><div class="cta"><button class="btn" id="siegeAutoLoad">Load autosave</button><button class="btn" id="siegeChooseSave">Choose save</button></div></div>`;
+      $('siegeAutoLoad').onclick=()=>loadGame('auto');$('siegeChooseSave').onclick=()=>{o.style.display='none';openMenu();};
+    }
+    if(kind==='help'||kind==='howto'){
+      o.innerHTML=`<div class="box panel" style="max-width:760px;text-align:left"><h1>ACT II <span>SIEGE ORDERS</span></h1><p><b>Objective:</b> defeat the defending general and destroy the throne. Surviving MAJ-and-above veterans, existing revived bosses and your hero march to the next stronghold.</p><p><b>Economy:</b> scout guarded wells, clear their defenders and build harvesters. Gold pays for buildings, training and engineer repairs; souls pay for troops and cannon fire. Enemy scouts can discover your harvesters and call raids against exposed positions.</p><p><b>Army:</b> veterans gain ranks up to five-star general. Each general raises up to 20 unranked skeletons/mages. Barracks train weaker, unranked reinforcements, fast scouts and repair engineers. Mercenaries are unavailable.</p><p><b>Orders:</b> select a general, choose Defend, Siege, Garrison or Assault in the command panel, then click a position. Generals stay behind their troops and withdraw from danger. Set a rally point and press F to regroup.</p><p><b>Siege machines:</b> workshops build mage towers (6 mages) and assault tanks (8 skeletons). Select a machine to load nearby troops or unload. Both cannons fire independently and consume one soul per shot.</p><p><b>Healing:</b> [8] casts Mend for 55 mana. Two-star generals use a weaker heal with their own mana. Engineers repair nearby damaged machines/buildings using gold.</p><p><b>Fortress:</b> buildings cannot be captured. Destroy the crypt to stop reinforcements and the soul battery to weaken the throne’s ward. Break a gate or a wall to make an entrance. Enemy generals drop loot and cannot be revived.</p><p><b>Controls:</b> Ctrl+F1–F9 assigns groups; F1–F9 recalls. Ctrl+Shift+S/L quick saves/loads. Right-click moves/attacks; A attack-moves; H holds. Red minimap crosses mark blocked routes.</p><div class="cta"><button class="btn" id="siegeHelpBack">Back</button></div></div>`;
+      $('siegeHelpBack').onclick=()=>{if(G.mode==='intro')showOverlay('intro');else o.style.display='none';};
+    }
+  };
+
+  old.serializeGame=serializeGame;
+  serializeGame=function(){
+    if(liveSiege())for(const k in G.groups||{})G.groups[k]=G.groups[k].filter(u=>!u.dead&&units.includes(u));
+    const d=old.serializeGame();if(liveSiege()){d.siegeVersion=VERSION;d.meta.mission=G.siege.mission;d.meta.name ||= 'Siege campaign';}return d;
+  };
+  old.loadGameData=loadGameData;
+  loadGameData=function(d){
+    if(ACT2&&d?.act===2&&d.G?.siege&&d.siegeVersion!==VERSION)throw Error('Unsupported siege campaign save version.');
+    const campaignMap=genMap;
+    if(ACT2&&d?.act===2&&!d.G?.siege&&old.genMap)genMap=old.genMap;
+    try{old.loadGameData(d);}finally{genMap=campaignMap;}
+    if(!liveSiege())return;
+    G.counting=false;G.emitters=[];G.maxWave=999;targetMode=null;routes.clear();
+    upgradeFortress();
+    initialiseEncampments();
+    for(const c of chests)pinLoot(c);
+    if(!G.siege.knownStructures){
+      G.siege.knownStructures={};
+      for(const z of zombies)if(z.alive&&z.siegeStructure&&explored[tileAt(z.x,z.y)])G.siege.knownStructures[z.tx+','+z.ty]={kind:z.siegeStructure,tx:z.tx,ty:z.ty,x:z.x,y:z.y,size:z.size};
+    }
+    for(const z of zombies)if(z.alive&&z.siegeStructure)occupy(z);
+    for(const u of units){if(u.siegeId)nextId=Math.max(nextId,u.siegeId+1);if(general(u))initialiseGeneral(u);if(u.engine)u.passengers=(u.passengers||[]).filter(p=>units.includes(p)&&!p.dead);}
+    invalidateRoutes();updateVision();refreshUI(true);
+  };
+  Object.assign(window.__game,{
+    siege:{VERSION,LIMITS,MISSIONS,SIGHT,LANDMARKS,LOOT_ODDS,lootRarity,encampmentTick,general,heal,queue,spawnRecruit,spawnEngine,loadPassengers,unload,commandGenerals,regroup,nextStronghold,enemyThink,refreshUI,completeSiege,
+      get routeCacheSize(){return routes.size;},get topology(){return topology;}},
+    act2Carry,goAct2,startGame:(...a)=>startGame(...a),maxRevived,serialize:()=>serializeGame(),loadData:d=>loadGameData(d),giveMinionXP:(...a)=>giveMinionXP(...a)
+  });
+  if(ACT2){
+    document.title='Necromancer Defense — Act II: The Siege Campaign';
+    $('wave').parentNode.firstChild.textContent='Stronghold ';
+    $('menuBtn').title='Save / Load (Ctrl+Shift+S quick save · Ctrl+Shift+L quick load)';
+    if($('ver53'))$('ver53').textContent='Act II preview';
+    $('souls').parentElement.title='Souls: harvested from wells and earned in battle. Used for reinforcements, siege ammunition and research.';
+    for(const el of document.querySelectorAll('#menu .panel > div'))if(el.innerHTML.includes('Hotkeys:'))el.innerHTML=el.innerHTML.replace('<b>F5</b>','<b>Ctrl+Shift+S</b>').replace('<b>F9</b>','<b>Ctrl+Shift+L</b>');
+    old.renderSlots=renderSlots;
+    renderSlots=function(){old.renderSlots();for(const el of document.querySelectorAll('#slots .slotrow > b'))if(el.textContent==='Quick (F5/F9)')el.textContent='Quick';};
+  }
+  for(const el of buildEl.children)if(['barracks','workshop'].includes(el.dataset.t))drawBuildIcon(el.querySelector('canvas'),el.dataset.t);
+  if(ACT2){
+    let pending=null;try{pending=sessionStorage.getItem(PEND_KEY)||localStorage.getItem(PEND_KEY);sessionStorage.removeItem(PEND_KEY);localStorage.removeItem(PEND_KEY);}catch(e){}
+    if(pending){try{loadGameData(JSON.parse(pending));}catch(e){console.error(e);newGame(true);notify('The campaign save could not be loaded: '+e.message);}}
+    else newGame(true);
+  }
+})();
