@@ -383,10 +383,10 @@ const BOSS_AB={
 const DOCTRINES={
   architect:{name:'Bone Architect',icon:'🏰',col:'#7fd0ff',tag:'Tower-heavy',
     pros:['Towers cost −20% and have +25% damage & HP','Tower upgrade level 4 unlocked from the start','Tower kills give +50% souls','+80 starting gold'],
-    cons:['Hero −15% HP & damage','Minion cap −4 (max 16)','Ranks earn XP 25% slower'],
+    cons:['Hero −15% HP & damage','Minion allowance −4 (minimum 4)','Ranks earn XP 25% slower'],
     m:{tcost:.8,tdmg:1.25,thp:1.25,lvl4:1,tsoul:1.5,hhp:.85,hdmg:.85,cap:-4,rxp:.75,gold:80}},
   lord:{name:'Lord of the Dead',icon:'💀',col:'#b6ff8a',tag:'Hero & army',
-    pros:['Hero +20% HP & damage, +15% mana','Minion cap +3 (up to 28 with Legion research) and ranks earn XP 30% faster','Minions +10% HP & damage; revived bosses +25% damage','Potions half price, start with 3 of each','Hero/minion kills give +50% souls'],
+    pros:['Hero +20% HP & damage, +15% mana','Minion allowance +3; ranks earn XP 30% faster','Minions +10% HP & damage; revived bosses +25% damage','Potions half price, start with 3 of each','Hero/minion kills give +50% souls'],
     cons:['Towers cost +25%','Tower damage −10%'],
     m:{tcost:1.25,tdmg:.9,hhp:1.2,hdmg:1.2,hmana:1.15,cap:3,rxp:1.3,mhp:1.1,mdmg:1.1,rbdmg:1.25,pot:.5,usoul:1.5}},
   commander:{name:'Dark Commander',icon:'⚔️',col:'#ffd76a',tag:'Balanced hybrid',
@@ -424,7 +424,7 @@ const BOSS_GEN={abomination:['Bone Storm','Every 9s: whirling bone storm hits al
   butcher:['Rally Roar','Every 12s: minions within 250 get +35% damage and +25% speed for 6s.'],matriarch:['Rally Roar','Every 12s: minions within 250 get +35% damage and +25% speed for 6s.']};
 const OFFICER_HP=[1.4,1.6,1.8,2.0,2.2,2.5]; // 2LT..COL total HP multiplier (on top of per-rank gains)
 function novaR(l){return Math.round(150+6*((G.hero?G.hero.level:1)-1)+15*(l-1));}
-const armyN=l=>8+3*(l-1)+Math.floor(Math.max(0,(G.hero?G.hero.level:15)-15)/2),armyRank=l=>Math.min(13,6+2*l);
+const armyN=l=>ACT2?8+3*(l-1)+Math.floor(Math.max(0,(G.hero?G.hero.level:15)-15)/2):Math.min(10,4+2*l),armyRank=l=>Math.min(13,6+2*l);
 const BOSS_CORPSE_T=250;
 const RCOST=[40,80,140,220,320];
 const ADD_KEYS=['cap','hreg','ls','lvl4','syn','gold','mreg'];
@@ -1695,7 +1695,7 @@ const HELP=`<div style="text-align:center;color:#ffd76a;font-size:13px;margin:-4
 <li><b>Doctrine &amp; Research:</b> Bone Architect (towers, +6 power), Lord of the Dead (hero &amp; army) or Dark Commander (hybrid). Kills yield 👻 souls for the Research tree (<kbd>N</kbd>).</li>
 <li><b>Respite:</b> after every 5th wave you get a 90-second break — build, shop, research, hunt lairs, claim wells, or Skip for bonus gold.</li>
 <li><b>Save / Load:</b> ☰ menu (3 named slots + quick + autosave each break, Export/Import .json). <kbd>F5</kbd> quick save · <kbd>F9</kbd> quick load. (v4 saves are not compatible.)</li>
-<li><b>Army:</b> minion cap 8 + 1 per hero level (max 20, +4 with Legion Lord). Minions rank up from <b>3SG</b> to <b>COL</b> and learn skills at SSG, 3WO and 2LT; At <b>2LT</b>, choose an officer specialisation through <b>Officers</b>; <b>COL</b> unlocks advanced training. Bosses (wave 15+) can be revived — portraits at the left.</li>
+<li><b>Army:</b> Act I allowance 6 + 1 per three hero levels (base max 12, up to 18 with build bonuses). Minions rank up from <b>3SG</b> to <b>COL</b> and learn skills at SSG, 3WO and 2LT; At <b>2LT</b>, choose an officer specialisation through <b>Officers</b>; <b>COL</b> unlocks advanced training. Bosses (wave 15+) can be revived — portraits at the left.</li>
 <li><b>Inventory:</b> 8 gear slots plus potion slots: <kbd>Z</kbd> health potion · <kbd>X</kbd> mana potion. Drag to swap, drag onto map to drop, right-click to sell.</li>
 <li><b>Hidden elite bosses</b> lurk in fogged lairs — kill them for loot chests; rich soul wells sit near lairs.</li>
 <li>Camera: <kbd>Arrows</kbd>, screen-edge scroll, middle-drag, minimap click, mouse wheel zoom. <kbd>P</kbd> pause, speed 1x/2x/3x. Sound: 🔊 button / sliders top-right. Survive <b>30 waves</b> — the final boss awaits.</li></ul>`;
@@ -2217,9 +2217,10 @@ function zIn(x,y,r,fn){const L=[];hashQuery(zh,x,y,r+40,z=>{if(z.alive&&!z.hidde
 function pickZ(h,x,y,range){let best=null,bd=150;hashQuery(zh,x,y,190,z=>{if(!z.alive||z.hidden||z.rise>0)return;const d=dist(x,y,z.x,z.y);if(d<bd&&dist(h.x,h.y,z.x,z.y)<range+40){bd=d;best=z;}});return best||nearestZ(h.x,h.y,Math.min(range,320));}
 function scaleW(u){const k=1+.03*G.wave;u.maxHp*=k;u.hp=u.maxHp;u.dmg*=k;}
 function summon(h,type,n,r){const cost=MINIONS[type].cost;let free=minionCap()-minionUsed();
-  if(free<cost){const tmp=units.filter(u=>!u.dead&&u.revenant&&u.life>.2);if(tmp.length>=3){tmp.sort((a,b)=>a.life-b.life);tmp[0].life=Math.min(tmp[0].life,.1);}let k=0;hashQuery(uh,h.x,h.y,420,u=>{if(!u.dead&&u.utype!=='hero'&&dist(u.x,u.y,h.x,h.y)<400){u.hp=Math.min(u.maxHp,u.hp+u.maxHp*.3);k++;}});
+  if(free<cost){const tmp=units.filter(u=>!u.dead&&u.revenant&&u.life>0);if(ACT2&&tmp.length>=3){tmp.sort((a,b)=>a.life-b.life);tmp[0].life=Math.min(tmp[0].life,.1);}let k=0;hashQuery(uh,h.x,h.y,420,u=>{if(!u.dead&&u.utype!=='hero'&&dist(u.x,u.y,h.x,h.y)<400){u.hp=Math.min(u.maxHp,u.hp+u.maxHp*.3);k++;}});
+    if(!ACT2&&tmp.length){tmp[0].life=14;ring(h.x,h.y,400,'rgba(159,227,109,.6)',.6,4);sfx('raise',h.x,h.y);toast(`REINFORCE: healed ${k} minions and renewed your Bone Revenant.`,'#9fe36d');return true;}
     const a=h.face+Math.PI;const u=spawnMinion(type,h.x+Math.cos(a)*30,h.y+Math.sin(a)*30,r);scaleW(u);u.temp=true;u.revenant=1;u.life=14;u.bname='Bone Revenant ('+MINIONS[type].name+')';
-    ring(h.x,h.y,400,'rgba(159,227,109,.6)',.6,4);sfx('raise',h.x,h.y);toast(`Minion cap full (${minionUsed()}/${minionCap()}) — REINFORCE: healed ${k} minions + a 14s Bone Revenant (max 3). Tip: Sacrifice frees slots.`,'#9fe36d');return true;}
+    ring(h.x,h.y,400,'rgba(159,227,109,.6)',.6,4);sfx('raise',h.x,h.y);toast(`Minion cap full (${minionUsed()}/${minionCap()}) — REINFORCE: healed ${k} minions + a 14s Bone Revenant (max ${ACT2?3:1}). Tip: Sacrifice frees slots.`,'#9fe36d');return true;}
   sfx('raise',h.x,h.y);let made=0;for(let i=0;i<n&&free>=cost;i++){free-=cost;const a=h.face+Math.PI+rand(-1,1);const u=spawnMinion(type,h.x+Math.cos(a)*30,h.y+Math.sin(a)*30,r);scaleW(u);made++;}
   ftext(h.x,h.y-30,'RAISED ×'+made,'#9fe36d');G.raised=(G.raised||0)+made;return true;}
 function addTele(x,y,r,dur,col,fn,label){tele.push({x,y,r,t:0,dur,col,fn,label});}
@@ -3722,7 +3723,7 @@ const TUTDOC=[
   <li><b>Zombie Thralls</b> — rise from undead slain by Grave Cataclysm: free, temporary chaff.</li>
   <li><b>Bone Revenants</b> — at the minion cap Raise becomes <b>Reinforce</b>: heals your army + a 14s Revenant.</li>
   <li><b>Mercenaries</b> — Mercenary Camp (wave 10): Death Knight, Banshee, Wight Captain, Lich Acolyte, Bone Dragon. Hired with gold and <b>outside</b> the minion cap.</li></ul>
-  <p><b>Cap &amp; upkeep:</b> there is no gold upkeep — the limit is the <b>minion cap</b>: 8 + 1 per hero level (max 20; +2/+3 from research, +4 from Legion Lord). <b>Ranks:</b> minions gain XP from kills and rank up (3SG → COL), learning skills at SSG, 3WO and 2LT — choose warrior or mage specialisations through <b>Officers</b> at <b>2LT</b>, then advanced training at <b>COL</b>. Train them faster in the <b>Drill Yard</b> (select the Necropolis, pay gold).</p>
+  <p><b>Cap &amp; upkeep:</b> there is no gold upkeep — the limit is the <b>minion cap</b>: Act I base 6 + 1 per three levels (base max 12); build bonuses increase it to at most 18. <b>Ranks:</b> minions gain XP from kills and rank up (3SG → COL), learning skills at SSG, 3WO and 2LT — choose warrior or mage specialisations through <b>Officers</b> at <b>2LT</b>, then advanced training at <b>COL</b>. Train them faster in the <b>Drill Yard</b> (select the Necropolis, pay gold).</p>
   <p><b>Madness</b> (Minion branch) is not a minion: maddened undead fight their own horde on their own — you can't command them.</p>`},
  {id:'skills',ic:'📜',t:'Skills & Research',h:`
   <p><b>Skill tree</b> (${K55('K')}): 1 point per level across three branches. Tiers unlock with hero level and points spent in the branch; bind actives to ${K55('1')}-${K55('4')}. <b>Max rank adds +30% damage</b>; tier-5 capstones change how you play. Respec for gold.</p>
@@ -3770,7 +3771,7 @@ const ST55=[
  {ch:1,doc:'hero',info:1,t:'His attacks & stats',b:`He auto-attacks with staff bolts at <b>short range</b> — the undead (and hounds) will come for him, so fight near towers. HP, mana and XP are on the left. If he falls he respawns at the Necropolis. ${K55('A')}+click attack-move · ${K55('H')} hold · ${K55('S')} stop.`,el:()=>$('heroP')},
  {ch:1,doc:'hero',t:'Raise your first minion',b:`Press ${K55('1')} to cast <b>Raise Skeleton</b>: a warrior climbs out of the ground. Spells cost <b>mana</b> (blue bar) and have a <b>cooldown</b> (the dial on the button).`,start:oS('Cast a spell').start,done:oS('Cast a spell').done,el:()=>sbDom[0]&&sbDom[0].sk,world:()=>G.hero&&{x:G.hero.x,y:G.hero.y,r:40,txt:'Press 1'}},
  {ch:2,doc:'horde',t:'Command your horde',b:`Press ${K55('M')} (or drag a box) to select your minions, then <b>right-click</b> to send them. ${K55('F')} = follow the Necromancer, ${K55('G')} = back to the hero.`,done:()=>minSel55(),world:()=>{const u=units.find(u=>!u.dead&&u.utype!=='hero');return u&&{x:u.x,y:u.y,r:30,txt:'Press M to select'};}},
- {ch:2,doc:'horde',info:1,t:'Your army of the dead',b:`<b>Warriors</b> (Raise) hold the line · <b>Mages</b> (Raise Mage) shoot from behind · <b>revived bosses</b> (ultimate 5) are your heavy hitters and hold a spot with shockwaves and roars · officer mages specialise in frost or hexes · <b>thralls</b> rise from Cataclysm kills · <b>mercenaries</b> are hired at the camp (wave 10). No upkeep — the limit is the <b>minion cap</b>: 8 + 1 per level. Minions rank up from kills.`},
+ {ch:2,doc:'horde',info:1,t:'Your army of the dead',b:`<b>Warriors</b> (Raise) hold the line · <b>Mages</b> (Raise Mage) shoot from behind · <b>revived bosses</b> (ultimate 5) are your heavy hitters and hold a spot with shockwaves and roars · officer mages specialise in frost or hexes · <b>thralls</b> rise from Cataclysm kills · <b>mercenaries</b> are hired at the camp (wave 10). No upkeep — the limit is the <b>minion allowance</b>: base 6 + 1 per three levels, plus build bonuses. Minions rank up from kills.`},
  {ch:3,doc:'hero',info:1,t:'Spells & elements',b:`Keys ${K55('1')}-${K55('4')} hold the spells you learn: <span style="color:#7fd0ff">Bone Spear</span>, <span style="color:#a8e6ff">Frost Nova</span>, <span style="color:#ff9a40">Soulfire Comet</span>, <span style="color:#c8d8ff">Bone Lightning</span>, <span style="color:#d9a6ff">Hex</span>, <span style="color:#9fe36d">Plague</span>, <span style="color:#ff5a8a">Madness</span> (undead turn on their own horde)… Ultimates: ${K55('5')} Revive Boss (Lv 5), ${K55('6')} Grave Cataclysm (Lv 6), ${K55('7')} Shrine Step.`,el:()=>$('skills')},
  {ch:3,doc:'skills',t:'Open your skill tree',b:`Press ${K55('K')} (or <b>Skills</b>). You get <b>1 point per level</b>: click a skill to learn it, then pick a key 1-4. Max rank adds +30% damage; tier-5 capstones are game-changers. Close with ✕.`,done:()=>treeOpen(),el:()=>$('treeBtn')},
  {ch:4,doc:'def',t:'Build a tower',b:`Press ${K55('W')} and place a <b>Bone Spike Tower</b> next to the Necropolis. <span style="color:#9fe36d">Green</span> ghost = OK; <span style="color:#ff6a5a">red</span> says why not.`,start:oS('Build a tower').start,done:oS('Build a tower').done,el:oS('Build a tower').el,world:oS('Build a tower').world},

@@ -76,6 +76,7 @@ node tests/siege-map-life.cjs
 node tests/launch-readiness.cjs
 node tests/officer-tactics.cjs
 node tests/officer-preview.cjs
+node tests/act1-personal-army.cjs
 ```
 
 This is the first playable campaign implementation. Buildings are drawn in cached canvas art; machines use compact pre-rendered sprites based on the approved illustrations in `concept-art/siege-machines`. Costs, difficulty, path congestion and performance still require playtesting across real devices. This is not a claim of a finished or balanced campaign.
@@ -100,7 +101,9 @@ The current synthetic stress fixture loads the real sprite atlases at 1600×1000
 
 ### Personal armies and tactical doctrines
 
-`officer-tactics.js` adds a roster through the **Officers** button in both acts. Skeleton warriors and mages choose a role at 2LT, then one of two advanced branches at COL. Rename, pin and locate veterans through the roster. Names, training and pins survive save/load and veteran carry-over. Rank labels remain. Officer and Colonel uniforms use cached canvas overlays, including mounted troops. Act I retains its existing small minion allowance; Act II uses the limits above. General recruits now have 1.05× normal summon health and normal damage; barracks recruits have 0.9× health and 0.85× damage, without ranking up.
+`officer-tactics.js` adds a roster through the **Officers** button in both acts. Skeleton warriors and mages choose a role at 2LT, then one of two advanced branches at COL. Rename, pin and locate veterans through the roster. Names, training and pins survive save/load and veteran carry-over. Rank labels remain. Officer and Colonel uniforms use cached canvas overlays, including mounted troops. Act II uses the limits above. General recruits have 1.05× normal summon health and normal damage; barracks recruits have 0.9× health and 0.85× damage, without ranking up.
+
+Act I also favours a personal army: its base summon allowance is six, increasing by one every three hero levels to a base maximum of twelve. Doctrine, research, equipment and Legion Lord affect the allowance, with a final ceiling of eighteen (minimum four). Mages retain their weighted slot cost and existing level-dependent mage limit. Legion Lord adds two allowance in Act I. Ordinary summons have 60% more health and 45% more damage; revived bosses and mercenaries retain their separate tuning. Upgrading older saves applies this strength change once, preserving injuries and existing troops even above the new allowance. The stronger stats carry with veterans into Act II. Thralls share a six-unit cap, Reinforce heals and refreshes one revenant, and the legacy temporary Army of the Dead is bounded at 6/8/10 soldiers. Both acts use the same officer appearance tiers, names and training. These numbers need full-run balance testing against the newer enemy commanders.
 
 - **Bulwark:** slower, lighter attacks; stationary cover reduces damage to nearby allies and towers by 20%. Shield Rush drives back a bounded front rank. COL chooses Bastion (30% cover) or Breaker (stronger impact).
 - **Reaver:** faster movement, stronger attacks and group sweeps. COL chooses Whirlwind (larger sweep) or Pursuer (faster movement/recovery).

@@ -1,6 +1,20 @@
 'use strict';
 // Small veteran roster, distinct doctrines, and bounded 2D impact/ice effects.
 (()=>{
+ const priorStats=heroStats,priorCap=minionCap,priorSpawn=spawnMinion,priorThrall=spawnThrall;
+ function strengthenAct1(u){
+  if(ACT2||u.personalAct1||u.utype==='hero'||u.utype==='rboss'||MINIONS[u.utype]?.merc)return u;
+  u.maxHp*=1.6;u.hp*=1.6;u.dmg*=1.45;u.personalAct1=1;return u;
+ }
+ heroStats=function(h){const s=priorStats(h);if(!ACT2){
+  const equipment=(h.inv||[]).reduce((n,it)=>n+(it?.stats?.minions||0),0);
+  s.minions=clamp(Math.min(12,6+Math.floor((h.level-1)/3)+equipment)+M('cap')+(G.doc==='lord'&&G.res.undying?1:0)+(nr('legion')?2:0),4,18);
+ }return s;};
+ minionCap=function(){return ACT2?priorCap():G.hero.st.minions;};
+ spawnMinion=function(...args){return strengthenAct1(priorSpawn(...args));};
+ spawnThrall=function(...args){if(!ACT2&&units.filter(u=>!u.dead&&u.utype==='thrall').length>=6)return;return priorThrall(...args);};
+ const legionDescription=NODE.legion.desc;
+ NODE.legion.desc=function(...args){return ACT2?legionDescription(...args):'Capstone: minion allowance +2 (maximum 18); minions burst for 40% of their max HP when they die; revived bosses +20% damage.';};
  const old={unit:unitAbilities,update:updateUnit,zombie:updateZombie,hurt:hurtZ,hurtP,attack:uAttack,move:uMove,draw:drawMinion,drawZ:drawZombie,top:uTop,has:hasRS,mage:mageKit56,wave:buildWave,hud:updateHUD,load:loadGameData,start:startGame};
  RSK.mage=RSK.mage.filter(([,name])=>!['Chain Lightning','Arcane Mastery'].includes(name));
  for(const type of ['mage','warrior']){
@@ -252,9 +266,10 @@
  }
  button.onclick=()=>{panel.style.display=panel.style.display==='none'?'block':'none';refresh();};
  updateHUD=function(...args){old.hud(...args);uiClock--;if(uiClock<=0){uiClock=15;refresh();}};
- function initialise(){debris.length=0;identify();for(const c of G.siege?.encampments||[])prepareCamp(c);refresh();}
+ function initialise(){debris.length=0;if(!ACT2){for(const u of units)strengthenAct1(u);if(G.hero)recalcHero();}identify();for(const c of G.siege?.encampments||[])prepareCamp(c);refresh();}
  startGame=function(...args){const r=old.start(...args);initialise();return r;};
  loadGameData=function(...args){const r=old.load(...args);initialise();return r;};
+ Object.assign(window.__game,{minionCap,spawnMinion});
  window.__game.officerTactics={roles,aspects,eligible,choose,colonel,retrain,chooseAmmo,push,chill,impact,profileFor,applyProfile,prepareCamp,sortieProfile,drawUniform,refresh,initialise,drawIce:iceArt,get debrisCount(){return debris.length;},get currentProfile(){return selectedProfile;}};
  initialise();
 })();
