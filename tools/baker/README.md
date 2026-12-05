@@ -83,3 +83,4 @@ Overrides `sprBld`, `drawNec54`, `drawDT54` and the build-bar icons. Turret head
   and fort gates in the ground pass) and `engine-art.js` (machines; the 8-way atlas stays as fallback). Sheets load on
   first use and are dropped after 25 s unused. `?baked2=0` or `?lowmem=1` turns it off; `__baked2.toggle()` at runtime.
 - Previews: `preview_units.py <boss>`, `preview_walls.py out.png <lvl> <stage|mix>`.
+- v5.8.3: the Plague Leviathan is a swimming undead whale (`leviathan()` in `bosses.py`) with a custom beached-carcass ruin (`ruin('leviathan', frame)`); other bosses still use the generic collapse.

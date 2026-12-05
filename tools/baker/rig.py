@@ -48,6 +48,18 @@ def m_rot(ctx):
     return a, None, None
 
 
+def m_whale(ctx):
+    """dark grey-blue rotting blubber: slick, mottled, with bruised rot patches."""
+    n = len(ctx['P']); P = ctx['P']
+    g = fbm(P * .2, 4, 171); s = fbm(P * np.array([.7, .7, .22]), 3, 172)
+    a = mix(col('#141c22', n), col('#3a4a55', n), np.clip(.12 + .72 * g + .16 * (s - .5), 0, 1))
+    blotch = sstep(.6, .82, fbm(P * .11 + 4, 3, 173))
+    a = mix(a, col('#2a1c1a', n), blotch * .55)
+    slime = sstep(.68, .86, fbm(P * .38 + 1, 2, 174))
+    a = mix(a, col('#243830', n), slime * .35)
+    return a, None, None
+
+
 def m_chitin(ctx):
     """leviathan shell: blue-black carved stone scutes."""
     return m_stone(ctx, '#5c6270', '#262a33', 16, 10, .1)
@@ -59,7 +71,7 @@ def m_fur(ctx):
     return mix(col('#120e0e', n), col('#3a2a24', n), g), None, None
 
 
-for k, f in {'plate': m_plate, 'hide': m_hide, 'robe': m_robe, 'shroud': m_shroud, 'rot': m_rot, 'chitin': m_chitin, 'fur': m_fur,
+for k, f in {'plate': m_plate, 'hide': m_hide, 'whale': m_whale, 'robe': m_robe, 'shroud': m_shroud, 'rot': m_rot, 'chitin': m_chitin, 'fur': m_fur,
              'hot': m_emit('#ffb05a', 4.2), 'core_p': m_emit('#9dff5a', 4.6), 'core_s': m_emit('#6affe6', 4.4),
              'core_e': m_emit('#ff7a2a', 4.6), 'core_f': m_emit('#9ad8ff', 4.4)}.items():
     MATS.setdefault(k, f)
@@ -133,6 +145,11 @@ def xform(prims, Rot, pivot=(0, 0, 0), off=(0, 0, 0)):
     for p in prims:
         out.append(Prim(p.type, Rot @ (p.pos - pv) + pv + o, p.size, Rot @ p.R, p.mat, p.layer, p.k, p.tag, p.shadow, p.visible))
     return out
+
+
+def rotx(deg):
+    a = math.radians(deg); c, s = math.cos(a), math.sin(a)
+    return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
 
 
 def roty(deg):

@@ -63,11 +63,19 @@ def _boss_job(a):
                            damage=(0, .45, .9)[stage], seed=stage, tint=BRIGHT)
 
 
+def _ruin_prims(name, fr):
+    import bosses
+    custom = getattr(bosses, 'ruin', None)
+    if custom is not None:
+        p = custom(name, fr)
+        if p is not None:
+            return p
+    return rig.collapse(bosses.build(name, 0, 0, 2).prims, fr, sum(map(ord, name)), 40)
+
+
 def _ruin_job(a):
     name, d, fr, box, P = a
-    import bosses
-    prims = rig.collapse(bosses.build(name, 0, 0, 2).prims, fr, sum(map(ord, name)), 40)
-    return rig.render_unit(prims, d / 8 * math.tau, box, P, 3, ao=(5 if QUICK else 9, 12.0), damage=1.0, seed=9, tint=BRIGHT)
+    return rig.render_unit(_ruin_prims(name, fr), d / 8 * math.tau, box, P, 3, ao=(5 if QUICK else 9, 12.0), damage=1.0, seed=9, tint=BRIGHT)
 
 
 def bake_boss(name, pool):
@@ -101,7 +109,7 @@ def bake_boss(name, pool):
     # death / ruin: 8 headings x (buckle, toppled, broken heap)
     rs = []
     for fr in range(3):
-        pr = rig.collapse(f(0, 0, 2).prims, fr, sum(map(ord, name)), 40)
+        pr = _ruin_prims(name, fr)
         for d in range(0, 8, 2): rs.append((pr, d / 8 * math.tau))
     rb = rig.bounds_for(rs); rbox = rig.box_for(rb, P)
     rf = pool.map(_ruin_job, [(name, d, fr, rbox, P) for d in range(8) for fr in range(3)])

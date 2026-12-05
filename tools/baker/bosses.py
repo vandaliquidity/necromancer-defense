@@ -10,6 +10,7 @@ from baker import Model
 import bones
 from bones import skull, tusk, hoops, spine, chain, bez
 from rig import V, ik2, seg, ball, oriented_box, Plates, crack_glow, walk, GLOW, EYES
+import rig
 
 TAU = math.tau
 
@@ -312,54 +313,240 @@ def rotKing(ph, atk, stage):
 
 
 # ====================================================================== PLAGUE LEVIATHAN (segmented)
-def leviathan(ph, atk, stage):
-    m = Model('leviathan'); R = R_('lv', ph, atk, stage); pl = Plates(m, stage, 'lv%d' % stage)
-    core, eye = GLOW['soul'], EYES['soul']
-    n = 9; L = 150
+def leviathan(ph, atk, stage, beached=None):
+    """Plague Leviathan: a colossal undead whale. Long tapered (sperm/humpback) body, a broad
+    horizontal tail fluke, long pectoral fins, a gaping jaw with baleen and teeth, barnacles and
+    rot, an exposed spine and ribcage, plague-green wounds and blowhole vapour. The body yaws in a
+    traveling wave and the fluke sweeps every walk frame, so nothing is ever still.
+
+    beached=0/1/2 is the death pose (listing → rolled on its side → split beached carcass).
+    """
+    m = Model('leviathan'); Rs = R_('lv', 0, 0, stage if beached is None else 2 + (beached or 0))
+    core, eye = GLOW['plague'], EYES['plague']
+    hide = 'whale'
+    dead = beached is not None
+    phw = 0.18 if dead else ph
+    wave = (0.35, 0.12, 0.0)[beached] if dead else 1.0
+    lift_head = 10 if atk and not dead else (-6 if dead else 0)
+
+    # Smooth radius curve (half-width / half-height) sampled along a 230-unit body.
+    # Snout is blunt and deep like a sperm whale; the midships stay thick, then the
+    # peduncle pinches hard so the fluke can read as a wide horizontal paddle.
+    L, x_head = 210, (210 + 34) / 2
+    def rad_at(t):
+        # piecewise lerp of (width, height, z-center)
+        keys = [
+            (0.00, 16, 14, 22),
+            (0.06, 22, 20, 25),
+            (0.14, 28, 26, 28),
+            (0.22, 32, 29, 27),
+            (0.32, 34, 30, 25),   # chest
+            (0.42, 32, 28, 24),
+            (0.54, 28, 24, 22),
+            (0.66, 22, 19, 20),
+            (0.78, 16, 14, 18),
+            (0.88, 10, 9, 16),
+            (1.00, 6, 6, 15),
+        ]
+        for i in range(len(keys) - 1):
+            t0, w0, h0, z0 = keys[i]; t1, w1, h1, z1 = keys[i + 1]
+            if t <= t1 or i == len(keys) - 2:
+                u = 0 if t1 == t0 else max(0, min(1, (t - t0) / (t1 - t0)))
+                return w0 + (w1 - w0) * u, h0 + (h1 - h0) * u, z0 + (z1 - z0) * u
+        return keys[-1][1], keys[-1][2], keys[-1][3]
+
+    def yaw_of(t):
+        return math.sin((phw - t * 1.15) * TAU) * (2 + 30 * t * t) * wave
+
+    def heave(t):
+        return math.sin((phw * 2 - t * .85) * TAU) * (1.4 + 5.5 * t) * wave
+
+    n = 16
     pts = []
     for i in range(n):
-        t = i / (n - 1); x = 60 - t * L
-        y = math.sin((ph - t * .9) * TAU) * (5 + 9 * t)
-        z = 18 + 3 * math.sin((ph * 2 - t * 1.8) * TAU) - 4 * t
-        if atk and i < 2: z += 10 - i * 4
-        pts.append(V(x, y, z))
-    for i, p in enumerate(pts):
-        t = i / (n - 1); d = 44 - 22 * t
-        ball(m, p, (d * .9, d, d * .82), 'hide')
-        # dorsal scute
-        nxt = pts[min(i + 1, n - 1)] - pts[max(i - 1, 0)]
-        yaw = math.degrees(math.atan2(nxt[1], nxt[0]))
-        pl.add(tuple(p + V(0, 0, d * .36)), (d * .38, d * .56, 4), (0, -10, yaw), keep=(i % 3 == 0))
+        t = i / (n - 1)
+        w, h, zc = rad_at(t)
+        p = V(x_head - t * L, yaw_of(t), zc + heave(t) + lift_head * max(0, 1 - t * 3))
+        if dead:
+            p = V(p[0], p[1], max(7, p[2] - (beached * 5 + t * 7)))
+        pts.append((t, p, (w, h)))
+
+    def heading(i):
+        a = pts[max(i - 1, 0)][1]; b = pts[min(i + 1, len(pts) - 1)][1]
+        d = b - a
+        return math.degrees(math.atan2(d[1], d[0])), -math.degrees(math.atan2(d[2], max(1e-3, math.hypot(d[0], d[1]))))
+
+    shrink = (0, .08, .16)[stage]
+
+    # Continuous hull: tapered hide limbs between stations, plus a slightly wider
+    # ellipsoid at each joint so the body reads as one creature, not a string of beads.
+    for i in range(n - 1):
+        t, p, (w, h) = pts[i]
+        t2, p2, (w2, h2) = pts[i + 1]
+        mid_open = stage >= 2 and .22 < t < .7
+        d0 = (w + h) * (1 - shrink * .25) * (.82 if mid_open else 1.0)
+        d1 = (w2 + h2) * (1 - shrink * .25) * (.82 if mid_open else 1.0)
+        bones.limb(m, tuple(p), tuple(p2), d0, d1, 'rot' if mid_open else hide)
+    for i, (t, p, (w, h)) in enumerate(pts):
+        mid_open = stage >= 2 and .22 < t < .7
+        fw, fh = w * (1 - shrink * .2), h * (1 - shrink * .25)
+        if mid_open:
+            # keep a thinner belly and torn flanks so the silhouette stays a whale,
+            # but open the back for the ribcage and glowing core
+            ball(m, p + V(0, 0, -fh * .15), (fw * 1.25, fw * 1.9, fh * 1.05), hide)
+            ball(m, p + V(0, 0, fh * .15), (fw * .7, fw * .9, fh * .7), 'rot')
+        else:
+            ball(m, p, (fw * 1.15, fw * 1.85, fh * 1.7), hide)
+        # rot blotches locked to stage, not walk phase
+        if Rs.random() < (.3 + .25 * stage):
+            off = V(Rs.uniform(-w * .4, w * .4), Rs.choice([-1, 1]) * w * Rs.uniform(.3, .85),
+                    Rs.uniform(-h * .5, h * .4))
+            ball(m, p + off, Rs.uniform(4, 8 + stage * 2), 'rot')
+
+    # ---------------------------------------------------------------- spine + ribs bursting through the back
+    for i, (t, p, (w, h)) in enumerate(pts):
+        if t < .08 or t > .94: continue
+        yaw, pitch = heading(i)
+        vert = p + V(0, 0, h * .9)
+        m.box(tuple(vert), (6.5 - 2.4 * t, 5.5 - 1.6 * t, 4.8 - t), 'bone', rot=(0, pitch, yaw))
+        m.box(tuple(vert + V(-1, 0, 6 - 2 * t)), (2.8, 2.2, 9 - 3.5 * t), 'bone', rot=(0, pitch * .4, yaw))
+        if not (.18 < t < .76): continue
         for s in (1, -1):
-            pl.add(tuple(p + V(0, s * d * .4, d * .12)), (d * .3, 4, d * .3), (s * 35, 0, yaw))
-        bones.limb(m, tuple(p + V(0, 0, d * .38)), tuple(p + V(-8, 0, d * .38 + 16 - 8 * t)), 5 - 2 * t, .4)
-        for s in (1, -1): bones.limb(m, tuple(p + V(0, s * d * .3, d * .3)), tuple(p + V(-6, s * (d * .3 + 8), d * .3 + 9 - 4 * t)), 3.4 - t, .3)
-        # stubby bone legs that paddle
-        if 0 < i < n - 1:
-            for s in (1, -1):
-                q = (ph * 2 + i * .23 + (0 if s > 0 else .5)) % 1
-                f = math.sin(q * TAU) * 6; l = max(0, math.cos(q * TAU)) * 4
-                hip = p + V(0, s * d * .4, -d * .1); foot = V(p[0] + f, p[1] + s * (d * .55 + 4), l + 1.5)
-                kn = ik2(hip, foot, d * .3, d * .35, V(0, s, 1))
-                seg(m, hip, kn, 4.4, 4, 'bone'); seg(m, kn, foot, 3.6, 1.6, 'bone')
-        if stage >= 1 and i % 2 == 1:
-            ball(m, p + V(0, 0, d * .3), (d * .3, d * .4, 4 + 3 * stage), core)
-    # head + maw
-    h = pts[0]; jaw = 18 if atk else 6 + 4 * math.sin(ph * TAU * 2)
-    ball(m, h + V(18, 0, 4), (30, 36, 28), 'hide')
-    pl.add(tuple(h + V(18, 0, 18)), (26, 30, 7), (0, 8, 0), keep=True)
+            if stage == 0 and (i + (0 if s > 0 else 1)) % 3 != 0: continue
+            a = p + V(1, s * w * .25, h * .45)
+            b = p + V(-1, s * w * (1.05 + .15 * stage), h * .1)
+            bones.limb(m, tuple(a), tuple(b), 3.4 - t, 2.0)
+            if stage >= 1 or dead:
+                c = p + V(-3, s * w * (.85 + .1 * stage), -h * (.3 + .15 * stage))
+                if dead and beached == 2:
+                    c = c + V(Rs.uniform(-8, 4), s * 10, -5)
+                bones.limb(m, tuple(b), tuple(c), 2.4, 1.5)
+
+    # ---------------------------------------------------------------- head: blunt melon, gaping jaw, baleen + teeth
+    forehead, skull_p, snout = pts[2][1], pts[3][1], pts[0][1]
+    jaw_ang = (50 if dead else (36 if atk else 10 + 8 * math.sin(phw * TAU * 2)))
+    # boxy sperm-whale brow / melon sitting on the front of the hull
+    ball(m, forehead + V(8, 0, 6), (32, 30, 26), hide)
+    m.box(tuple(forehead + V(12, 0, 5)), (28, 28, 20), hide, rot=(0, -8, 0))
+    ball(m, snout + V(4, 0, 2), (22, 22, 20), hide)
+    # tubercles along the snout
+    for k in range(8):
+        y = -11 + k * 3.15
+        m.sphere(tuple(snout + V(8, y, 8)), 3.0 if k % 2 == 0 else 2.2, 'bone')
+    hinge = skull_p + V(4, 0, -12)
+    with m.group(tuple(hinge), ry=jaw_ang):
+        ball(m, (26, 0, -4), (36, 26, 16), hide)
+        m.box((28, 0, -3), (30, 24, 10), hide, rot=(0, 8, 0))
+        for k in range(10):
+            y = -13 + k * 2.8
+            m.cone((36, y, 3), 2.0, 8, .12, 'bone', rot=(180, 18, 0))
+        if stage >= 1:
+            ball(m, (22, 8, -5), (9, 8, 5), 'rot')
+    # baleen hanging from the upper jaw
+    for k in range(11):
+        y = -15 + k * 3.0
+        m.box(tuple(forehead + V(30, y, -6)), (2.0, 2.4, 13), 'bone', rot=(0, 18, 0))
+        if k % 2 == 0:
+            m.box(tuple(forehead + V(32, y, -12)), (1.5, 1.8, 10), 'bone', rot=(0, 12, 0))
     for s in (1, -1):
-        pl.add(tuple(h + V(22, s * 15, 10)), (18, 5, 14), (0, 0, s * 12), keep=True)
-        for k in range(3): ball(m, h + V(28 - k * 4, s * (11 + k), 16 + k), 2.6, eye)
-        bones.tusk(m, tuple(h + V(32, s * 9, 6)), s * 35, 18, .5, 4.4, 5, -.4)
-    m.box(tuple(h + V(34, 0, 2 - jaw * .2)), (14, 22, 3), 'bone', rot=(0, 18 + jaw, 0))
-    ball(m, h + V(32, 0, 6), (6, 14, 4 + jaw * .4) if stage < 2 else (9, 16, 7 + jaw * .4), core)
-    for k in range(6):
-        y = -9 + k * 3.6
-        m.cone(tuple(h + V(36, y, 8)), 2, 6, .1, 'bone', rot=(180, 0, 0))
-    crack_glow(m, stage, [tuple(p + V(0, 0, 12)) for p in pts[1:6]], core, R)
-    m.point('core', tuple(h + V(32, 0, 6))); m.point('eye', tuple(h + V(26, 0, 18)))
+        ball(m, forehead + V(6, s * 16, 2), 6.5, 'bone')
+        ball(m, forehead + V(7, s * 16, 2.4), 3.6, eye)
+    gullet = forehead + V(18, 0, -2)
+    ball(m, gullet, (9, 13, 8) if stage < 2 else (15, 18, 13), core)
+
+    # ---------------------------------------------------------------- blowhole + plague vapour
+    bh = skull_p + V(-2, 0, rad_at(.22)[1] * 1.1)
+    m.cyl(tuple(bh), 7, 3.4, 'bone')
+    m.sphere(tuple(bh + V(0, 0, 1)), 5.4, core)
+    if not dead:
+        for k in range(4):
+            rise = (phw * .85 + k * .25) % 1
+            puff = bh + V(math.sin((phw + k * .4) * TAU) * (2 + rise * 5),
+                          math.cos((phw * 1.3 + k) * TAU) * (1.6 + rise * 3),
+                          6 + rise * 22)
+            ball(m, puff, 7 - rise * 4.2, core)
+    else:
+        ball(m, bh + V(0, 5, 4), 5.5, core)
+
+    # ---------------------------------------------------------------- long, flat pectoral fins, paddling
+    chest, cw = pts[5][1], pts[5][2][0]
+    fin_sweep = 0 if dead else math.sin(phw * TAU + .35) * 20
+    if dead: fin_sweep = (-22, -38, -52)[beached]
+    for s in (1, -1):
+        drop = 16 if (dead and s < 0) else 0
+        with m.group(tuple(chest + V(2, s * cw * .9, -6 - drop)),
+                     rz=s * (12 + fin_sweep * .2), rx=s * (-12 + fin_sweep) + (18 if dead and s < 0 else 0),
+                     ry=fin_sweep * .3):
+            # flat paddle stretching out along +y (local), thin in z
+            ball(m, (4, s * 18, 0), (14, 36, 6), hide)
+            ball(m, (2, s * 46, -1), (11, 36, 5), hide)
+            ball(m, (0, s * 62, -2), (8, 22, 4), hide)
+            bones.limb(m, (6, 0, 1), (2, s * 70, -1), 3.8, 1.8)
+            if stage >= 1:
+                ball(m, (1, s * 36, -1), (8, 14, 3.5), 'rot')
+            for k in range(6):
+                m.sphere((5, s * (10 + k * 11), 2.6), 2.5, 'bone')
+
+    # ---------------------------------------------------------------- broad horizontal fluke, sweeping every frame
+    ped, prev = pts[-1][1], pts[-2][1]
+    dtail = ped - prev
+    yaw_f = math.degrees(math.atan2(dtail[1], dtail[0]))
+    flap = math.sin((phw + .08) * TAU) * 30 * wave
+    if dead: flap = (-20, -6, 14)[beached]
+    crumple = 1.0 if not (dead and beached == 2) else .72
+    with m.group(tuple(ped), rz=yaw_f, ry=flap, rx=(0 if not dead else 16)):
+        # notched whale tail: two wide, thin lobes and a center stock
+        m.box((-10, 0, 0), (24, 16, 6), hide)
+        for s in (1, -1):
+            ball(m, (-12, s * 28 * crumple, 0), (26, 48 * crumple, 6), hide)
+            ball(m, (-24, s * 50 * crumple, (5 if dead and beached == 2 and s < 0 else 0)), (18, 32 * crumple, 4.5), hide)
+            # trailing tip
+            ball(m, (-32, s * 58 * crumple, 0), (12, 18 * crumple, 3.5), hide)
+            bones.limb(m, (0, 0, 0), (-22, s * 60 * crumple, 0), 4.0, 1.8)
+            for k in range(4):
+                m.sphere((-8 - k * 5, s * (14 + k * 12), 2.6), 2.5, 'bone')
+        if stage >= 1:
+            ball(m, (-26, 14, 0), (9, 11, 3), 'rot')
+
+    # ---------------------------------------------------------------- barnacle clusters (chin, flanks, back) — phase-locked
+    spots = [snout + V(4, 0, -8), forehead + V(-2, 14, -6), forehead + V(-2, -14, -6),
+             chest + V(-4, 18, 6), chest + V(-4, -18, 6), pts[9][1] + V(0, 12, 8), pts[11][1] + V(0, -10, 6)]
+    for sp in spots:
+        for k in range(3 + stage):
+            o = V(Rs.uniform(-5, 5), Rs.uniform(-5, 5), Rs.uniform(-2, 4))
+            m.cone(tuple(sp + o), Rs.uniform(2.2, 3.6), Rs.uniform(3, 5.2), .4, 'bone' if Rs.random() < .7 else 'stone')
+
+    wounds = [pts[i][1] + V(0, (1 if i % 2 else -1) * pts[i][2][0] * .4, pts[i][2][1] * .4) for i in (4, 6, 8, 10, 12)]
+    wounds.append(chest + V(0, 0, 10))
+    for i, w in enumerate(wounds):
+        if stage == 0 and i % 2: continue
+        ball(m, w, 5 + 3 * stage, core)
+    crack_glow(m, stage, [tuple(w) for w in wounds[:4]], core, Rs)
+
+    m.point('core', tuple(gullet if stage < 2 else chest + V(0, 0, 2)))
+    m.point('eye', tuple(forehead + V(8, 0, 6)))
+
+    if dead:
+        ang = (38, 86, 94)[beached]
+        sunk = (4, 10, 14)[beached]
+        m.prims[:] = rig.ground_clamp(rig.xform(m.prims, rig.rotx(ang), (10, 0, 18), (0, 0, -sunk)))
+        if beached == 2:
+            body = []
+            cx = float(np.mean([p.pos[0] for p in m.prims]))
+            for p in m.prims:
+                if p.mat in ('core_p', 'ley', 'plague'):
+                    body.append(p); continue
+                body.extend(rig.xform([p], rig.rotz(Rs.uniform(-10, 10)) @ rig.roty(Rs.uniform(-8, 8)),
+                                      tuple(p.pos), ((8 if p.pos[0] < cx - 10 else -3) * .12, (5 if p.pos[1] > 0 else -2) * .12, -1)))
+            m.prims[:] = rig.ground_clamp(body)
     return m
+
+
+def ruin(name, fr):
+    """optional custom death poses; return a list of prims, or None to use the generic collapse."""
+    if name != 'leviathan':
+        return None
+    return leviathan(0.18, 0, 2, beached=fr).scale(BOSSES['leviathan'][5]).prims
 
 
 # ====================================================================== STALKER (frost reaper)
@@ -460,7 +647,7 @@ BOSSES = {
     'gravelord': (gravelord, 3.5, 'soul', 40, .8, 1.25),
     'stalker': (stalker, 3.6, 'frost', 56, .8, 1.2),
     'rotKing': (rotKing, 4.2, 'plague', 46, .75, 1.3),
-    'leviathan': (leviathan, 5.2, 'soul', 60, .7, 1.15),
+    'leviathan': (leviathan, 5.2, 'plague', 70, .55, 1.28),
 }
 
 
