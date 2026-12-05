@@ -27,7 +27,7 @@
   const liveSiege = () => ACT2 && !!G.siege;
   const mission = () => MISSIONS[G.siege?.mission || 0];
   const general = u => !u.dead && !u.unranked && u.utype !== 'hero' && !u.temp && !u.revenant && (u.rank || 0) >= FIRST_GENERAL;
-  const troopCount = () => units.filter(u => !u.dead && u.utype !== 'hero').length;
+  const troopCount = () => units.filter(u => !u.dead && u.utype !== 'hero' && !u.soulCart).length;
   const activeEnemies = () => zombies.filter(z => z.alive && !z.siegeStructure).length;
   const squad = u => units.filter(v => !v.dead && v.commander === u);
   const ownBuilding = b => b && b.alive && !b.siegeEnemy;

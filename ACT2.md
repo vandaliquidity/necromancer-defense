@@ -77,6 +77,8 @@ node tests/launch-readiness.cjs
 node tests/officer-tactics.cjs
 node tests/officer-preview.cjs
 node tests/act1-personal-army.cjs
+node tests/soul-cart.cjs
+node tests/soul-cart-preview.cjs
 ```
 
 This is the first playable campaign implementation. Buildings are drawn in cached canvas art; machines use compact pre-rendered sprites based on the approved illustrations in `concept-art/siege-machines`. Costs, difficulty, path congestion and performance still require playtesting across real devices. This is not a claim of a finished or balanced campaign.
@@ -115,3 +117,15 @@ Officer mages give up the former universal lightning/MAJ spell package. Retraini
 Impacts use lightweight 2D velocity, mass, short airborne poses and bounded contact transfers. Movement substeps respect walls; bosses and heavy enemies move less. Physical hits shatter frozen targets. Ice crystals attach to each affected body. Flying dead bodies last 0.6 seconds, are capped at 24 and never become saved simulation entities. This is not a full ragdoll engine.
 
 From wave four, Act I alternates swarm, armour, fast, ranged and mixed doctrines. Nonmixed waves favour one type (~75%) while retaining support troops and scheduled bosses. The HUD previews a doctrine and tower/officer counters. Act II camp doctrines persist in saves and appear on scouted camp hover; finite-reserve sorties vary composition without adding periodic Act I waves. Existing deployed camp guards retain their identities. Full player runs are still needed to tune these matchups and the smaller-army economy.
+
+### Reliquary of the Vanquished
+
+At hero level five, a scouted boss corpse offers **Revive fighter** or **Absorb soul**, through its selection panel or the top-bar **Reliquary** button. Bring the Necromancer within 360 pixels. Either choice consumes the corpse and all mana, requires at least 80% mana and uses the shared revival cooldown. Absorption works when revived-boss slots are full; the corpse cannot subsequently be revived, including through a stale reference. Enemy campaign generals still do not leave revivable corpses.
+
+The first soul creates one noncombat cart pulled by a skeletal horse. It has no damage, projectiles, offensive abilities or ranks. Move, Hold and Follow orders control it. It does not consume Act II's army or machine allowance. Collected heads, active choices, absorption counts and wreck state use the normal save graph and persist across acts and strongholds. A gold diamond marks the cart or its wreck on the minimap.
+
+All trophy families are retained, with up to three active near the army. Change the active selection with the cart within 300 pixels of the Necropolis. Initial effects are Abomination (15% extra shove/stagger recovery), Plague Mother (0.4% maximum health/second outside combat), Gravelord (10% ranked-troop XP), Stalker (6% marching speed), Rot King (6% incoming damage reduction), Leviathan (8% siege cannon/catapult/mortar cooldown recovery), Alpha Hound (5% ranked-troop attack cooldown recovery) and Bone Captain (1.5 health/second outside combat). Related elite types share these trophy families. Percentage effects grow to at most twice their initial value; fixed healing caps at three health/second. Further souls improve all heads with diminishing returns, while repeat souls also strengthen their own head. The radius grows from 300 toward 360 and health from 1,200 toward 1,600. Absorption preserves current health percentage. Healing requires five seconds without damage and no nearby enemy; it does not repair machines.
+
+Destroying the cart switches its auras off and leaves a saved wreck. Bring the Necromancer within 160 to recover its trophies, then return to the Necropolis and rebuild for 300 gold, plus 75 per previous rebuild. The heads survive. Marching to the next map recovers any remaining old-map wreck so trophies cannot become stranded on an inaccessible map.
+
+The concept and exact image-generation prompt are in `concept-art/soul-cart/`. The gameplay graphics are independently authored in `tools/baker/soul_cart.py`: eight headings, four movement frames, eight directional head families and a wreck, totalling about 7.2 MiB decoded. Sprites load only when the cart is owned. The concept illustration is never loaded by the game. `soul-cart-directions.png`, `soul-cart-gameplay.png` and `soul-cart-trophies.png` are rendered previews, not the concept illustration.

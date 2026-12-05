@@ -13,6 +13,10 @@
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
+#ifdef _WIN32
+#include <io.h>
+#include <fcntl.h>
+#endif
 #include <stdint.h>
 
 enum {CH_A,CH_MAT,CH_PRIM,CH_TX,CH_TY,CH_TZ,CH_TNX,CH_TNY,CH_TNZ,CH_NX,CH_NY,CH_NZ,CH_LX,CH_LY,CH_LZ,
@@ -121,6 +125,9 @@ static int shadowed_x(const double *p,const double *n,int mask,int excl){ double
 static int shadowed(const double *p,const double *n,int mask){ return shadowed_x(p,n,mask,0); }
 
 int main(){
+#ifdef _WIN32
+  _setmode(_fileno(stdout), _O_BINARY);
+#endif
   int W,H; double px0,py0,pscale,C; int ground;
   if(scanf("%d %d %lf %lf %lf %lf",&W,&H,&px0,&py0,&pscale,&C)!=6) return 1;
   if(scanf("%lf %lf %lf",&sun[0],&sun[1],&sun[2])!=3) return 1; nrm(sun);

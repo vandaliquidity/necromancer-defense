@@ -3,7 +3,7 @@
 (()=>{
  const priorStats=heroStats,priorCap=minionCap,priorSpawn=spawnMinion,priorThrall=spawnThrall;
  function strengthenAct1(u){
-  if(ACT2||u.personalAct1||u.utype==='hero'||u.utype==='rboss'||MINIONS[u.utype]?.merc)return u;
+  if(ACT2||u.personalAct1||u.utype==='hero'||u.utype==='rboss'||MINIONS[u.utype]?.merc||MINIONS[u.utype]?.support)return u;
   u.maxHp*=1.6;u.hp*=1.6;u.dmg*=1.45;u.personalAct1=1;return u;
  }
  heroStats=function(h){const s=priorStats(h);if(!ACT2){

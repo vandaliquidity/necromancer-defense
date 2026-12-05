@@ -84,3 +84,9 @@ Overrides `sprBld`, `drawNec54`, `drawDT54` and the build-bar icons. Turret head
   first use and are dropped after 25 s unused. `?baked2=0` or `?lowmem=1` turns it off; `__baked2.toggle()` at runtime.
 - Previews: `preview_units.py <boss>`, `preview_walls.py out.png <lvl> <stage|mix>`.
 - v5.8.3: the Plague Leviathan is a swimming undead whale (`leviathan()` in `bosses.py`) with a custom beached-carcass ruin (`ruin('leviathan', frame)`); other bosses still use the generic collapse.
+
+## Reliquary support cart
+
+`python tools/baker/soul_cart.py` renders `assets/soul-cart/`: a skeletal horse with four gait frames in eight headings, a funeral bier with rib-crown arches, eight independently mounted boss-head families and a compact wreck. The runtime adds the actual collected trophies and bounded soul wisps. The complete atlas set decodes to less than 8 MiB. `BAKE_JOBS` defaults to three to bound offline memory use.
+
+The tracer supports Windows binary stdout. On Windows without gcc, an optional repository-local Zig compiler can live at `tools/baker/.bin/zigpkg/ziglang/zig.exe`; install it with `python -m pip install --target tools/baker/.bin/zigpkg ziglang`. Compiler files and binaries remain ignored. Linux/gcc remains supported.

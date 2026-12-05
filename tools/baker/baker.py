@@ -6,11 +6,11 @@ projection (screen y = y - C*z, C = cos 48deg) and returns a G-buffer; materials
 colour with procedural textures; frames are packed into sprite sheets by pack.py.
 Everything is deterministic: same code -> same pixels.
 """
-import math, os, subprocess, struct, hashlib
+import math, os, subprocess, struct, hashlib, shutil
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TRACER = os.path.join(HERE, '.bin', 'tracer')
+TRACER = os.path.join(HERE, '.bin', 'tracer.exe' if os.name == 'nt' else 'tracer')
 C = math.cos(math.radians(48))
 SUN = np.array([-1.0, 0.45, 2.3]); SUN = SUN / np.linalg.norm(SUN)   # from upper-left, slightly toward camera
 TYPES = {'box': 0, 'cyl': 1, 'sphere': 2, 'cone': 3, 'wedge': 4, 'pyramid': 5}
@@ -23,7 +23,9 @@ def ensure_tracer():
     src = os.path.join(HERE, 'tracer.c')
     if not os.path.exists(TRACER) or os.path.getmtime(TRACER) < os.path.getmtime(src):
         os.makedirs(os.path.dirname(TRACER), exist_ok=True)
-        subprocess.check_call(['gcc', '-O3', '-march=native', '-w', '-o', TRACER, src, '-lm'])
+        zig = os.path.join(HERE, '.bin', 'zigpkg', 'ziglang', 'zig.exe')
+        cc = ['gcc'] if shutil.which('gcc') else ([zig, 'cc'] if os.path.exists(zig) else ['gcc'])
+        subprocess.check_call(cc + ['-O3', '-w', '-o', TRACER, src, '-lm'])
 
 
 def rot_matrix(rx=0, ry=0, rz=0):
