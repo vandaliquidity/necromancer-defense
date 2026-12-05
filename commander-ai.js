@@ -6,7 +6,15 @@
   if (typeof ACT2 !== 'undefined' && ACT2) return;
   const START = 15, MAX_MEMBERS = 110, FEINT_MAX = 26;
   // 'Commanded': followers fight harder while their commander lives (kill the commander to break them)
-  const BUFF = API.BUFF = { dmg: 1.35, def: .75, warband: .2, perWave: .025, ramp: .1, pressUp: .12, pressDown: .3, pressMax: 1.2 };
+  const BUFF = API.BUFF = { dmg: 1.35, def: .75, warband: .2, perWave: .025, ramp: .125, late: .15, lateFrom: 23, bossLate: .8, pressUp: .12, pressDown: .3, pressMax: 1.2 };
+  // v5.8.6: at most CAP adaptations at once; a habit used two waves running loses 15% priority so others can rotate in
+  const CAP = API.CAP = { max: 2, fatigue: .85 };
+  // v5.8.6 recovery ('scavenger') wave after a boss wave or a wave that hurt you: fewer, weaker troops, no new adaptation, escalation held
+  const RECOV = API.RECOV = { cut: .3, hp: .85 };
+  // v5.8.6 commander bounty: gold/souls scale with wave and the commander's toughness; sometimes a free tower upgrade or a relic
+  const BOUNTY = API.BOUNTY = { gold0: 30, goldW: 5, soul0: 3, soulW: .3, boss: 1.5, captain: 1, feint: .5, tok: { boss: .35, captain: .2, feint: 0, pity: 4 }, relic: { boss: .2, captain: .08, feint: .03 } };
+  // v5.8.6 disorganised: when the commander falls its troops lose the commanded buff and for a few seconds move/hit worse and take more damage
+  const DISORG = API.DISORG = { t: 4, spd: .8, dmg: .85, taken: 1.15 };
   const SPLASH = new Set(['obelisk', 'pyre', 'catapult', 'cauldron', 'lich', 'mortar', 'bell', 'base']);
   const SINGLE = new Set(['spike', 'soulLance', 'sniper', 'outpost']);
   const FREE_TYPES = new Set(['lanternEater', 'hound', 'sapper', 'burrower', 'shroud', 'leviathan', 'stalker', 'alphaHound', 'pit']);
@@ -20,7 +28,7 @@
   const secDiff = (a, b) => { const d = Math.abs(a - b) % 8; return Math.min(d, 8 - d); };
   const groups = API.groups;
   const live = () => !ACT2 && G.act !== 2 && G.mode === 'play';
-  let curTT = null; // tower type currently dealing damage
+  let curTT = null, curB = null; // tower type / building currently acting
   const cur = { w: 0, side: new Float64Array(8), splash: 0, single: 0, tower: 0, minion: 0, mage: 0, hero: 0, spells: {}, areaSp: {}, area: 0 };
   const AREA = new Set(['meteor', 'hex', 'plague', 'madness', 'sacrifice', 'cata', 'frost', 'tempest']);
   function resetCur() { cur.w = G.wave; cur.side.fill(0); cur.splash = cur.single = cur.tower = cur.minion = cur.mage = cur.hero = cur.area = 0; cur.spells = {}; cur.areaSp = {}; cur.base0 = baseFrac(); cur.tw0 = towerCount(); }
@@ -55,7 +63,9 @@
       hero: Math.round(cur.hero), spells: cur.spells, areaSp: cur.areaSp, area: cur.area, minions: ms.length, mages: ms.filter(u => u.utype === 'mage').length, walls: def.wallN, splashW: Math.round(def.splashW), singleW: Math.round(def.singleW) });
     while (A.hist.length > 3) A.hist.shift();
     // war council: a wave the defence held cleanly makes the commanders send tougher veterans next time; a wave that hurt you eases off
-    if (cur.w >= START) { const tl = cur.tw0 ? (cur.tw0 - towerCount()) / cur.tw0 : 0; const held = baseFrac() >= (cur.base0 == null ? 1 : cur.base0) - .05 && tl < .15; A.lostTw = Math.round(Math.max(0, tl) * 100); A.press = Math.max(0, Math.min(BUFF.pressMax, (A.press || 0) + (held ? BUFF.pressUp : -BUFF.pressDown))); A.held = held; }
+    if (cur.w >= START) { const tl = cur.tw0 ? (cur.tw0 - towerCount()) / cur.tw0 : 0; const held = baseFrac() >= (cur.base0 == null ? 1 : cur.base0) - .05 && tl < .15; A.lostTw = Math.round(Math.max(0, tl) * 100);
+      const cp = G.curPlan && G.curPlan.wave === cur.w ? G.curPlan : null; A.lastW = cur.w; A.lastBoss = cur.w % 5 === 0; // milestone boss waves (15/20/25/30); stray late bosses don't count A.lastRecov = !!(cp && cp.recovery);
+      if (!A.lastRecov) A.press = Math.max(0, Math.min(BUFF.pressMax, (A.press || 0) + (held ? BUFF.pressUp : -BUFF.pressDown))); A.held = held; }
     resetCur();
   }
   function profile() {
@@ -88,13 +98,26 @@
     out.sort((a, b) => b.score - a.score);
     return out.slice(0, 4);
   }
+  // cap: keep only the CAP.max highest-priority triggered adaptations; the rest are suppressed this wave
+  function capAdaptations(ad, A) { const st = A.streak || (A.streak = {});
+    const sc = ad.map(a => Object.assign({}, a, { score: a.score * ((st[a.k] || 0) >= 2 ? CAP.fatigue : 1) })).sort((a, b) => b.score - a.score);
+    const keep = sc.slice(0, CAP.max), sup = sc.slice(CAP.max); const ks = new Set(keep.map(a => a.k));
+    for (const k of Object.keys(st)) if (!ks.has(k)) st[k] = 0; for (const k of ks) st[k] = (st[k] || 0) + 1;
+    A.suppressed = sup.map(a => a.k); return keep; }
+  // recovery wave: right after a boss wave (15+) or a wave that hurt the base/towers; never a boss wave, never twice in a row
+  function recoveryFor(plan, A) { const w = plan.wave; if (w < START + 1 || w % 5 === 0 || A.lastW !== w - 1 || A.lastRecov) return null;
+    if (A.lastBoss && A.lastW >= START) return 'boss'; if (A.held === false) return 'bad'; return null; }
   // ---------------- plan shaping (next wave, at wave start) ----------------
   function titleFor(type, used) { const L = TITLES[type] || [((BOSSES[type] || ZOMBIES[type] || {}).name || 'Warlord')]; const n = used[type] = (used[type] || 0) + 1; return L[(n - 1) % L.length] + (n > L.length ? ' ' + 'II III IV V'.split(' ')[Math.min(3, Math.floor((n - 1) / L.length) - 1)] : ''); }
   function shapePlan(plan) {
     if (!plan || plan.cmd || plan.wave < START || ACT2) return plan;
-    const A = adapt(), P = profile(), def = readDefence(), ad = chooseAdaptations(P, def), has = k => ad.find(a => a.k === k);
+    const A = adapt(), P = profile(), def = readDefence(), recov = recoveryFor(plan, A);
+    const ad = recov ? (A.prevAd || []).map(a => Object.assign({}, a)) : capAdaptations(chooseAdaptations(P, def), A), has = k => ad.find(a => a.k === k);
+    if (!recov) A.prevAd = ad.map(a => ({ k: a.k, txt: a.txt, s: a.s, score: a.score }));
     A.active = ad.map(a => ({ k: a.k, txt: a.txt, s: a.s }));
     const R = Math.random; const S = plan.spawns; const W = MW, H = MH;
+    if (recov) { let acc = 0; for (let i = S.length - 1; i >= 0; i--) { const s = S[i]; if (s.sector === 'GRAVE' || s.boss) continue; acc += RECOV.cut; if (acc >= 1) { acc -= 1; S.splice(i, 1); } }
+      plan.recovery = { reason: recov, cut: RECOV.cut, hp: RECOV.hp }; A.recovN = (A.recovN || 0) + 1; }
     const pushable = s => s.sector !== 'GRAVE' && !s.boss && !FREE_TYPES.has(s.type) && !s.cg;
     let cmds = S.filter(s => s.boss && !FREE_TYPES.has(s.type));
     const fronts = plan.fronts && plan.fronts.length ? plan.fronts : (plan.sectors || ['N']);
@@ -122,17 +145,19 @@
         specs.push(feint); bySpec.push(det); } }
     // adaptation: composition changes (fair caps)
     const conv = (list, from, to, frac) => { let n = Math.round(list.length * frac); for (const s of list) { if (n <= 0) break; if (s.type === from && !s.cmd) { s.type = to; n--; } } };
-    bySpec.forEach((list, k) => { if (specs[k].role !== 'main') return;
+    if (!recov) bySpec.forEach((list, k) => { if (specs[k].role !== 'main') return;
       if (has('rush')) conv(list, 'shambler', 'runner', .2);
       if (has('armored')) conv(list, 'shambler', 'fatTank', .1);
       if (has('siege') && plan.wave >= 16) { const base = list[0] || cmds[k]; if (base) { list.push({ t: base.t, type: 'boneWhale', sector: specs[k].sector, x: 0, y: 0, hpMul: plan.hpMul, spdMul: 1, push: 1 }); S.push(list[list.length - 1]); } } });
     // warband: each commander brings reinforcements of its own troop mix (+20% at wave 15, +2.5%/wave after)
-    bySpec.forEach((list, k) => { if (specs[k].role !== 'main') return; const inf = list.filter(s => !s.cmd && s.type !== 'boneWhale'); const n = Math.min(MAX_MEMBERS + 30 - list.length, Math.round(inf.length * (BUFF.warband + BUFF.perWave * (plan.wave - START))));
+    if (!recov) bySpec.forEach((list, k) => { if (specs[k].role !== 'main') return; const inf = list.filter(s => !s.cmd && s.type !== 'boneWhale'); const n = Math.min(MAX_MEMBERS + 30 - list.length, Math.round(inf.length * (BUFF.warband + BUFF.perWave * (plan.wave - START))));
       for (let i = 0; i < n && inf.length; i++) { const src = inf[i % inf.length]; const c = Object.assign({}, src); delete c.cmd; list.push(c); S.push(c); } });
     // escalation: veterans get tougher every wave past 15, more so while your defence keeps holding
-    const tough = 1 + BUFF.ramp * (plan.wave - START + 1) + (A.press || 0); plan.cmdTough = +tough.toFixed(2);
-    for (const s of S) { if (s.sector === 'GRAVE') continue; s.hpMul = (s.hpMul || plan.hpMul || 1) * (s.boss ? 1 + (tough - 1) * .5 : tough); }
-    A.active.push({ k: 'veterans', txt: `veterans +${Math.round((tough - 1) * 100)}% toughness${A.held === false ? ' (eased: your line buckled last wave)' : A.press >= .1 ? ' (your defence held — they escalate)' : ''}`, s: -1 });
+    const tough = recov && A.lastTough ? A.lastTough : 1 + BUFF.ramp * (plan.wave - START + 1) + BUFF.late * Math.max(0, plan.wave - BUFF.lateFrom) + (A.press || 0); plan.cmdTough = +tough.toFixed(2); if (!recov) A.lastTough = plan.cmdTough;
+    const hpK = recov ? RECOV.hp : 1;
+    for (const s of S) { if (s.sector === 'GRAVE') continue; s.hpMul = (s.hpMul || plan.hpMul || 1) * (s.boss ? 1 + (tough - 1) * (plan.wave >= BUFF.lateFrom ? BUFF.bossLate : .5) : tough * hpK); }
+    A.active.push(recov ? { k: 'veterans', txt: `scavengers regroup — no new adaptation, escalation held at +${Math.round((tough - 1) * 100)}%`, s: -1 }
+      : { k: 'veterans', txt: `veterans +${Math.round((tough - 1) * 100)}% toughness${A.held === false ? ' (eased: your line buckled last wave)' : A.press >= .1 ? ' (your defence held — they escalate)' : ''}`, s: -1 });
     // positions + timing: members gather at their commander's edge point and march out together
     bySpec.forEach((list, k) => { const sp = specs[k]; const c = list[0] && list[0].cmd ? list[0] : S.find(s => s.cg === sp.id && s.cmd);
       if (!c) return; if (c.sector !== sp.sector) { c.sector = sp.sector; Object.assign(c, randomEdgePoint(sp.sector, W, H, R)); }
@@ -146,7 +171,7 @@
     plan.total = S.length; plan.duration = Math.max(plan.duration || 0, ...S.map(s => s.t));
     const cnt = {}; S.forEach(s => { if (s.sector !== 'GRAVE') cnt[s.sector] = (cnt[s.sector] || 0) + 1; }); const en = S.filter(s => s.sector !== 'GRAVE').length;
     plan.warnings = Object.entries(cnt).map(([sector, n]) => ({ sector, count: n, intensity: n / Math.max(1, en), boss: S.some(s => s.boss && s.sector === sector) }));
-    plan.cmd = { groups: specs, adapt: ad.map(a => a.k), rush: !!has('rush'), spread: !!has('spread') || !!has('scatter'), scatter: !!has('scatter'), warded: !!has('warded'), weak: has('weakside') ? has('weakside').s : -1, kz: has('killzone') ? has('killzone').s : -1 };
+    plan.cmd = { groups: specs, adapt: ad.map(a => a.k), rush: !!has('rush'), spread: !!has('spread') || !!has('scatter'), scatter: !!has('scatter'), warded: !!has('warded'), weak: has('weakside') ? has('weakside').s : -1, kz: has('killzone') ? has('killzone').s : -1, tough: plan.cmdTough, recovery: recov || null, suppressed: recov ? [] : (A.suppressed || []).slice() };
     return plan;
   }
   // ---------------- runtime groups ----------------
@@ -154,7 +179,7 @@
   function makeGroup(id) {
     const f = specFor(id); if (!f) return null; const { s, plan } = f;
     const g = { id, role: s.role, title: s.title, sector: s.sector, expect: s.members, of: s.of || 0, kz: s.kz, wave: G.wave, cmd: null, members: [], state: 'muster', t: 0, dt: 0, ax: 0, ay: 0, hx: 0, hy: 1,
-      form: 'column', spread: plan.cmd.spread ? 1.6 : 1, rush: plan.cmd.rush, scatter: plan.cmd.scatter, warded: plan.cmd.warded, weak: plan.cmd.weak, kzS: plan.cmd.kz, route: [], ri: 0, peak: 0, slots: null, tactics: [], retreated: false, target: null, scatterT: 0, wallT: null };
+      form: 'column', spread: plan.cmd.spread ? 1.6 : 1, rush: plan.cmd.rush, scatter: plan.cmd.scatter, warded: plan.cmd.warded, weak: plan.cmd.weak, kzS: plan.cmd.kz, route: [], ri: 0, peak: 0, slots: null, tactics: [], retreated: false, target: null, scatterT: 0, wallT: null, tough: plan.cmd.tough || plan.cmdTough || 1, recov: !!plan.cmd.recovery };
     groups.set(id, g); return g;
   }
   function attach(z, s) {
@@ -284,11 +309,36 @@
   function breakGroup(g, c) {
     const was = g.state; g.state = g.members.length ? 'broken' : 'done'; lg('broken', g);
     const x = c ? c.x : g.ax, y = c ? c.y : g.ay; let n = 0;
-    for (const z of g.members) { if (!z.alive) continue; z.cg = 0; unbuff(z); if (dist(z.x, z.y, x, y) < 420) { z.fearT = .6 + Math.random() * .7; z.fx = x; z.fy = y; n++; } }
+    for (const z of g.members) { if (!z.alive) continue; z.cg = 0; unbuff(z); disorg(z); if (dist(z.x, z.y, x, y) < 420) { z.fearT = .6 + Math.random() * .7; z.fx = x; z.fy = y; n++; } }
+    if (c && !c.alive) dropBanner(g, c);
     g.members = [];
     if (was !== 'done') bark(null, `${nm(g)} has fallen — ${n ? 'the horde panics!' : 'its warband scatters'}`, '#9fe36d');
     g.state = 'done';
   }
+  // ---------------- disorganised troops ----------------
+  const disorgList = [];
+  function disorg(z) { if (z.disorgU > G.time) { z.disorgU = G.time + DISORG.t; return; } z.disorgU = G.time + DISORG.t; z.dsSpd = z.spd; z.dsDmg = z.dmg; z.spd *= DISORG.spd; z.dmg *= DISORG.dmg; disorgList.push(z); }
+  function undisorg(z) { if (z.dsSpd != null) { z.spd = z.dsSpd; z.dmg = z.dsDmg; } z.dsSpd = z.dsDmg = null; z.disorgU = 0; }
+  function disorgTick() { for (let i = disorgList.length - 1; i >= 0; i--) { const z = disorgList[i]; if (!z.alive || !(z.disorgU > G.time)) { if (z.alive) undisorg(z); disorgList.splice(i, 1); } } }
+  // ---------------- bounty ----------------
+  const fx = API.fx = [];
+  const kindOf = (g, c) => g.role === 'feint' ? 'feint' : c && c.captain ? 'captain' : 'boss';
+  function bountyFor(g, c, w) { const k = kindOf(g, c), m = BOUNTY[k], f = .6 + .4 * Math.max(1, g.tough || 1);
+    return { kind: k, gold: Math.round((BOUNTY.gold0 + BOUNTY.goldW * w) * f * m / 5) * 5, souls: Math.round((BOUNTY.soul0 + BOUNTY.soulW * w) * f * m) }; }
+  API.bountyFor = bountyFor;
+  function payBounty(g, c) {
+    const A = adapt(), w = G.wave, b = bountyFor(g, c, w), Bt = A.bounty || (A.bounty = { kills: 0, gold: 0, souls: 0, tokens: 0, relics: 0 });
+    G.gold += b.gold; G.souls = (G.souls || 0) + b.souls; Bt.kills++; Bt.gold += b.gold; Bt.souls += b.souls;
+    let tok = false, relic = null;
+    if (b.kind !== 'feint') { A.noTok = (A.noTok || 0) + 1; if (Math.random() < BOUNTY.tok[b.kind] || A.noTok >= BOUNTY.tok.pity) { tok = true; A.noTok = 0; A.tok = (A.tok || 0) + 1; Bt.tokens++; } }
+    if (Math.random() < BOUNTY.relic[b.kind]) { try { const tier = Math.min(5, 1 + Math.floor(w / 6)); relic = makeItem(GEAR[Math.floor(Math.random() * GEAR.length)], Math.random() < .25 ? 3 : 2, lootPower(tier)); dropItem(relic, c.x, c.y); Bt.relics++; } catch (e) { relic = null; } }
+    fx.push({ k: 'bounty', x: c.x, y: c.y, t: 0, dur: 1.6, r: c.r || 20 });
+    try { toast(`⚑ ${g.title}'s banner taken — <b style="color:#ffd76a">${b.gold} gold</b> · <b style="color:#c9e6ff">${b.souls} souls</b>${tok ? ' · <b style="color:#e8dcc0">free tower upgrade</b>' : ''}${relic ? ` · relic: <b>${relic.name}</b>` : ''}`, '#d9c08a'); } catch (e) {}
+    try { sfx('coin'); } catch (e) {}
+    lg('bounty', g, { gold: b.gold, souls: b.souls, tok, relic: !!relic }); return Object.assign(b, { tok, relic: relic ? relic.name : null });
+  }
+  API.payBounty = payBounty;
+  function dropBanner(g, c) { fx.push({ k: 'fall', x: c.x, y: c.y, r: c.r || 20, t: 0, dur: 2.4, role: g.role, recov: !!g.recov, dir: Math.random() < .5 ? -1 : 1 }); }
   // ---------------- member steering ----------------
   function steer(z, dt) {
     const g = groups.get(z.cg); if (!g || g.state === 'done' || g.state === 'broken' || g.state === 'engage') { if (g && g.state === 'engage') return false; z.cg = 0; unbuff(z); return false; }
@@ -345,18 +395,19 @@
   old.updateZombie = updateZombie;
   updateZombie = function (z, dt) { if (z.cg && z.alive) { let used = false; try { used = steer(z, dt); } catch (e) { console.warn(e); z.cg = 0; } if (used) return; } return old.updateZombie(z, dt); };
   old.killZ = killZ;
-  killZ = function (z, src) { const r = old.killZ.apply(this, arguments); try { if (z.cmdG) { const g = groups.get(z.cmdG); if (g && g.state !== 'done') breakGroup(g, z); } else if (z.cg) { const g = groups.get(z.cg); if (g) g.lost = (g.lost || 0) + 1; } } catch (e) { console.warn(e); } return r; };
+  killZ = function (z, src) { const r = old.killZ.apply(this, arguments); try { if (z.cmdG) { const g = groups.get(z.cmdG); if (g && !g.paid && !z.alive) { g.paid = 1; payBounty(g, z); } if (g && g.state !== 'done') breakGroup(g, z); } else if (z.cg) { const g = groups.get(z.cg); if (g) g.lost = (g.lost || 0) + 1; } } catch (e) { console.warn(e); } return r; };
   old.hurtZ = hurtZ;
   hurtZ = function (z, amt, src, pierce, by) {
     if (z && z.cward && by && by.utype === 'mage') amt *= .7;
     if (z && z.cbuff && z.cg) amt *= BUFF.def;
+    if (z && z.disorgU > G.time) amt *= DISORG.taken;
     const h0 = z && z.alive ? z.hp + (z.shield || 0) : 0; const r = old.hurtZ.call(this, z, amt, src, pierce, by);
     try { if (z && G.wave >= 10 && G.base && !ACT2) { const d = Math.max(0, h0 - Math.max(0, z.hp) - (z.shield || 0)); if (d > 0) {
           if (src === 'tower') { cur.tower += d; cur.side[angIdx(z.x - G.base.x, z.y - G.base.y)] += d; const tt = curTT; if (tt && SINGLE.has(tt)) cur.single += d; else cur.splash += d; }
           else if (src === 'minion') { cur.minion += d; if (by && by.utype === 'mage') cur.mage += d; } else if (src === 'hero') cur.hero += d; } } } catch (e) {}
     return r; };
   old.updateBuilding = updateBuilding;
-  updateBuilding = function (b, dt) { const n0 = projs.length; curTT = b.type; try { return old.updateBuilding(b, dt); } finally { curTT = null; for (let i = n0; i < projs.length; i++) if (!projs[i].hostile) projs[i].ctt = b.type; } };
+  updateBuilding = function (b, dt) { const n0 = projs.length; curTT = b.type; curB = b; try { return old.updateBuilding(b, dt); } finally { curTT = null; curB = null; for (let i = n0; i < projs.length; i++) if (!projs[i].hostile) projs[i].ctt = b.type; } };
   old.updateProj = updateProj;
   updateProj = function (p, dt) { curTT = p.ctt || null; try { return old.updateProj(p, dt); } finally { curTT = null; } };
   old.doCast = doCast;
@@ -365,16 +416,45 @@
       if (area) { cur.area++; cur.areaSp[id] = (cur.areaSp[id] || 0) + 1; for (const g of groups.values()) if (g.scatter && g.state !== 'engage' && g.state !== 'done' && dist(g.ax, g.ay, x, y) < 320) { g.scatterT = 3; g.slots = null; if (!g.scattered) { g.scattered = 1; tactic(g, 'scatter', `${nm(g)}: "Spread out!"`); } } } }
     return ok; };
   old.update = update;
-  update = function (dt) { old.update(dt); if (!live()) return; for (const g of groups.values()) groupTick(g, dt);
+  update = function (dt) { old.update(dt); if (!live()) return; for (const g of groups.values()) groupTick(g, dt); disorgTick();
+    for (let i = fx.length - 1; i >= 0; i--) { fx[i].t += dt; if (fx[i].t >= fx[i].dur) fx.splice(i, 1); }
     for (const [id, g] of groups) if (g.state === 'done' && (!g.cmd || !g.cmd.alive) && !g.members.length && g.wave < G.wave - 1) groups.delete(id);
     const el = document.getElementById('cmdBark'); if (el && el._t > 0) { el._t -= dt / Math.max(1, G.speed || 1); if (el._t <= 0) el.style.opacity = 0; } };
   old.newGame = newGame;
-  newGame = function () { groups.clear(); API.log.length = 0; const r = old.newGame.apply(this, arguments); resetCur(); updateIntel(); return r; };
+  newGame = function () { groups.clear(); API.log.length = 0; disorgList.length = 0; fx.length = 0; G.cmdAdapt = null; const r = old.newGame.apply(this, arguments); resetCur(); updateIntel(); return r; };
   old.loadGameData = loadGameData;
-  loadGameData = function (d) { groups.clear(); const r = old.loadGameData.apply(this, arguments); for (const z of zombies) { if (z.cg) z.cg = 0; if (z.cmdG) z.cmdG = 0; unbuff(z); } resetCur(); updateIntel(); return r; };
+  loadGameData = function (d) { groups.clear(); const r = old.loadGameData.apply(this, arguments); for (const z of zombies) { if (z.cg) z.cg = 0; if (z.cmdG) z.cmdG = 0; unbuff(z); if (z.disorgU) { undisorg(z); z.disorgU = 0; } } resetCur(); updateIntel(); return r; };
+  // free tower upgrade tokens (commander bounty): the next tower upgrade costs nothing; walls excluded
+  old.upgrade = upgrade;
+  upgrade = function (b) { const A = G.cmdAdapt; if (!(A && A.tok > 0 && b && b.alive && b.type !== 'wall' && b.type !== 'base' && live())) return old.upgrade.apply(this, arguments);
+    const c = upgradeCost(b); if (!c) return old.upgrade.apply(this, arguments); const l0 = b.lvl, g0 = G.gold; G.gold += c; const r = old.upgrade.apply(this, arguments);
+    if (b.lvl > l0) { A.tok--; b.invested = Math.max(0, (b.invested || 0) - c); G.gold = g0; try { toast(`⚒ Free upgrade used (${c} gold saved)${A.tok ? ` — ${A.tok} left` : ''}`, '#d9c08a'); } catch (e) {} } else G.gold = g0;
+    return r; };
+  API.tokens = () => (G.cmdAdapt && G.cmdAdapt.tok) || 0;
+  // tower priority: 'Target commanders' makes a tower shoot a commander in range first
+  old.nearestZ = nearestZ;
+  nearestZ = function (x, y, r, filt) { const b = curB; if (b && b.tgtCmd && groups.size) { const t = old.nearestZ(x, y, r, z => z.cmdG > 0 && (!filt || filt(z))); if (t) return t; } return old.nearestZ.apply(this, arguments); };
+  const PRIO_SKIP = new Set(['wall', 'base', 'obelisk', 'bell', 'pylon', 'lantern', 'harvester', 'shrine', 'beacon', 'ramp', 'gate', 'dtower']);
+  const prioOk = b => b && b.alive && !b.siegeEnemy && TOWERS[b.type] && TOWERS[b.type].dmg && !PRIO_SKIP.has(b.type);
+  API.prioOk = prioOk;
+  let panelT = 0;
+  function panelTick() { const sp = document.getElementById('selP'); if (!sp) return; const b = G.selB;
+    const ub = document.getElementById('upB'); const A = G.cmdAdapt; if (ub && A && A.tok > 0 && b && b.type !== 'wall' && !ub.dataset.tok) { ub.dataset.tok = 1; ub.insertAdjacentHTML('beforeend', ' <span style="color:#e8dcc0">· free ⚒</span>'); }
+    let pb = document.getElementById('cmdPrioB'); const show = prioOk(b) && G.wave >= 13 && sp.style.display !== 'none';
+    if (!show) { if (pb) pb.remove(); return; }
+    if (!pb) { pb = document.createElement('button'); pb.id = 'cmdPrioB'; pb.className = 'btn'; pb.style.cssText = 'margin-top:4px;font-size:11px;display:block'; pb.onclick = () => { const s = G.selB; if (prioOk(s)) { s.tgtCmd = s.tgtCmd ? 0 : 1; pb._s = null; panelTick(); } }; sp.appendChild(pb); }
+    const st = b.tgtCmd ? 1 : 0; if (pb._s !== st || pb._b !== b) { pb._s = st; pb._b = b; pb.innerHTML = st ? '⚑ Target: <b style="color:#ffd76a">commanders first</b>' : '⚑ Target: nearest (click: commanders first)'; pb.title = 'When on, this tower shoots an enemy commander in range before anything else'; } }
+  API.panelTick = panelTick;
+  old.updateHUD = updateHUD;
+  updateHUD = function () { const r = old.updateHUD.apply(this, arguments); try { if (--panelT <= 0) { panelT = 6; panelTick(); } } catch (e) {} return r; };
+  // recovery wave: a quiet note in the wave banner
+  old.startWave2 = startWave;
+  startWave = function () { const w0 = G.wave; const r = old.startWave2.apply(this, arguments);
+    try { const p = G.curPlan; if (G.wave === w0 + 1 && p && p.recovery) { const el = document.getElementById('banner'); if (el) el.insertAdjacentHTML('beforeend', `<small style="color:#cbb994;opacity:.85">☠ Scavenger wave — the horde regroups${p.recovery.reason === 'boss' ? ' after the warlord' : ''}</small>`); } } catch (e) {}
+    return r; };
   // ---------------- drawing ----------------
   old.overlay = v5DrawWorldOverlay;
-  v5DrawWorldOverlay = function (t) { old.overlay(t); try { drawGroups(t); } catch (e) {} };
+  v5DrawWorldOverlay = function (t) { old.overlay(t); try { drawGroups(t); drawFx(t); } catch (e) {} };
   function drawGroups(t) {
     for (const g of groups.values()) { const c = g.cmd; if (!c || !c.alive || g.state === 'done' || g.state === 'broken') continue;
       if (!c.vis && !g.members.some(z => z.vis)) continue; // no outlines through the fog
@@ -393,13 +473,45 @@
         if (g.state === 'march' && g.route && g.ri < g.route.length) { ctx.strokeStyle = `rgba(${col},.12)`; ctx.lineWidth = 2; ctx.setLineDash([4, 10]); ctx.beginPath(); ctx.moveTo(c.x, c.y);
           for (let i = g.ri; i < Math.min(g.route.length, g.ri + 6); i++) ctx.lineTo(g.route[i].x, g.route[i].y); ctx.stroke(); ctx.setLineDash([]); }
         ctx.restore(); }
-      // commander banner + bark
-      ctx.save(); const y0 = c.y - c.r - 30; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(0,0,0,.55)'; const lbl = '⚑ ' + g.title; const w = ctx.measureText(lbl).width + 10; ctx.fillRect(c.x - w / 2, y0 - 11, w, 15);
-      ctx.fillStyle = g.role === 'feint' ? '#ffc070' : '#ff8a6a'; ctx.fillText(lbl, c.x, y0);
+      // commander banner (drawn standard, no text) + bark
+      ctx.save(); const bTop = drawStandard(c.x, c.y, c.r, t, g.role, 0, 1, g.recov); const y0 = bTop - 6; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
       if (g.barkT > 0 && g.barkTxt) { ctx.globalAlpha = Math.min(1, g.barkT); ctx.font = 'bold 12px sans-serif'; const bw = ctx.measureText(g.barkTxt).width + 14; ctx.fillStyle = 'rgba(20,10,8,.8)'; ctx.fillRect(c.x - bw / 2, y0 - 34, bw, 18); ctx.fillStyle = '#ffd9a0'; ctx.fillText(g.barkTxt, c.x, y0 - 21); }
       ctx.restore(); }
   }
+  // bone-and-stone war standard: femur pole, vertebra crossbar, tattered dark cloth with a pale skull sigil.
+  // tilt (radians) and alpha are for the falling banner. Returns the top y.
+  function bannerH(r) { return Math.max(34, Math.min(62, r * 1.7 + 14)); }
+  function drawStandard(x, y, r, t, role, tilt, alpha, recov) {
+    API.bannerDraws = (API.bannerDraws || 0) + 1; const H = bannerH(r), px = x + r * .55, py = y - r * .25; const top = py - H;
+    ctx.save(); ctx.translate(px, py); if (tilt) ctx.rotate(tilt); ctx.globalAlpha *= alpha;
+    // pole (femur): bone shaft with knobs, dark outline
+    ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(20,14,10,.85)'; ctx.lineWidth = 4.2; ctx.beginPath(); ctx.moveTo(0, 2); ctx.lineTo(0, -H); ctx.stroke();
+    ctx.strokeStyle = '#cfc2a2'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(0, 2); ctx.lineTo(0, -H); ctx.stroke();
+    ctx.fillStyle = '#ddd0b0'; for (const yy of [-H, 1]) { ctx.beginPath(); ctx.arc(-1.4, yy, 1.9, 0, 7); ctx.arc(1.4, yy, 1.9, 0, 7); ctx.fill(); }
+    // crossbar: three vertebrae
+    const cw = Math.min(16, 9 + r * .2), cy = -H + 4; ctx.strokeStyle = 'rgba(20,14,10,.85)'; ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(-1, cy); ctx.lineTo(cw + 1, cy); ctx.stroke();
+    ctx.fillStyle = '#c4b694'; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.ellipse(1.5 + i * (cw - 1) / 2, cy, 2.3, 1.7, 0, 0, 7); ctx.fill(); }
+    // cloth: hangs from the crossbar, sways, tattered tail
+    const ch = H * .52, sw = Math.sin(t * 2.2 + x * .01) * 1.8; const base = role === 'feint' ? [92, 72, 48] : recov ? [70, 62, 56] : [104, 22, 26];
+    ctx.beginPath(); ctx.moveTo(1, cy + 1); ctx.lineTo(cw, cy + 1);
+    ctx.lineTo(cw + sw * .6, cy + ch * .75); ctx.lineTo(cw * .78 + sw, cy + ch); ctx.lineTo(cw * .55 + sw * .8, cy + ch * .82); ctx.lineTo(cw * .32 + sw * .9, cy + ch * 1.05); ctx.lineTo(1 + sw * .5, cy + ch * .86); ctx.closePath();
+    const gr = ctx.createLinearGradient(0, cy, 0, cy + ch); gr.addColorStop(0, `rgb(${base[0]},${base[1]},${base[2]})`); gr.addColorStop(1, `rgb(${base[0] * .45 | 0},${base[1] * .45 | 0},${base[2] * .45 | 0})`);
+    ctx.fillStyle = gr; ctx.fill(); ctx.strokeStyle = 'rgba(15,10,8,.9)'; ctx.lineWidth = 1; ctx.stroke();
+    // skull sigil
+    const sx = cw * .52 + sw * .45, sy = cy + ch * .38, k = Math.min(1.25, .75 + r * .012);
+    ctx.fillStyle = 'rgba(226,216,190,.9)'; ctx.beginPath(); ctx.arc(sx, sy, 2.9 * k, Math.PI, 0); ctx.lineTo(sx + 2.1 * k, sy + 2.4 * k); ctx.lineTo(sx - 2.1 * k, sy + 2.4 * k); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = `rgb(${base[0] * .35 | 0},${base[1] * .35 | 0},${base[2] * .35 | 0})`; ctx.beginPath(); ctx.arc(sx - 1.1 * k, sy, .85 * k, 0, 7); ctx.arc(sx + 1.1 * k, sy, .85 * k, 0, 7); ctx.fill();
+    // finial: small skull ember
+    ctx.fillStyle = 'rgba(255,150,90,.55)'; ctx.beginPath(); ctx.arc(0, -H - 2.5, 1.6 + .5 * Math.sin(t * 4), 0, 7); ctx.fill();
+    ctx.restore(); return top;
+  }
+  API.drawStandard = drawStandard;
+  function drawFx(t) { for (const f of fx) { if (!inView(f.x, f.y, 120)) continue; const k = f.t / f.dur;
+      if (f.k === 'fall') { const tilt = f.dir * Math.min(1.45, Math.pow(Math.min(1, f.t / .7), 2) * 1.45); drawStandard(f.x, f.y, f.r, t, f.role, tilt, k < .6 ? 1 : 1 - (k - .6) / .4, f.recov); }
+      else if (f.k === 'bounty') { ctx.save(); const rr = f.r + 10 + k * 46; ctx.strokeStyle = `rgba(232,200,120,${.5 * (1 - k)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(f.x, f.y, rr, rr * .5, 0, 0, 7); ctx.stroke();
+        for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283 + f.x * .01, d = f.r * .5 + k * 22, h = k * (30 + (i % 3) * 12);
+          ctx.fillStyle = i % 3 ? `rgba(255,214,110,${.8 * (1 - k)})` : `rgba(230,222,200,${.8 * (1 - k)})`; ctx.beginPath(); ctx.arc(f.x + Math.cos(a) * d, f.y + Math.sin(a) * d * .5 - h, 1.8, 0, 7); ctx.fill(); }
+        ctx.restore(); } } }
   // ---------------- HUD: bark strip + intel line ----------------
   function ensureUI() {
     if (document.getElementById('cmdIntel')) return;
@@ -416,7 +528,7 @@
   function updateIntel() { ensureUI(); const el = document.getElementById('cmdIntel'); if (!el) return; const L = intelLines();
     if (!live() || G.wave < START || !L.length) { el.style.display = G.wave >= START && live() ? 'block' : 'none'; el.innerHTML = '<b>⚔ Enemy intel:</b> the commanders are still reading your defence'; if (L.length === 0 && !(G.wave >= START && live())) el.style.display = 'none'; return; }
     el.style.display = 'block'; el.innerHTML = '<b>⚔ Enemy intel — adapted to you:</b> ' + L.join(' · '); }
-  API.updateIntel = updateIntel; API.shapePlan = shapePlan; API.profile = profile; API.chooseAdaptations = chooseAdaptations; API.readDefence = readDefence; API.finishWaveStats = finishWaveStats; API.cur = cur; API.buildSlots = buildSlots; API.slotPos = slotPos; API.decide = decide;
+  API.updateIntel = updateIntel; API.shapePlan = shapePlan; API.profile = profile; API.chooseAdaptations = chooseAdaptations; API.readDefence = readDefence; API.finishWaveStats = finishWaveStats; API.cur = cur; API.buildSlots = buildSlots; API.slotPos = slotPos; API.decide = decide; API.capAdaptations = capAdaptations; API.recoveryFor = recoveryFor; API.disorgList = disorgList;
   API.active = true;
   try { ensureUI(); Object.assign(window.__game, { CMD_AI: API }); } catch (e) {}
 })();

@@ -60,6 +60,7 @@ function sample(){const W=cur(),bs=G.base;if(bs)W.baseMin=Math.min(W.baseMin,+(b
   if(window.CMD_AI){const L=CMD_AI.log;for(;W._li===undefined?(W._li=0,true):false;);}}
 let botAcc=0,smpAcc=0,logI=0;
 window.__simBot=bot;window.__simSample=sample;window.__simRun=function(steps,maxW){const dt=.05;for(let i=0;i<steps;i++){if(G.mode!=='play')break;update(dt);botAcc+=dt;smpAcc+=dt;if(botAcc>=.4){botAcc=0;try{bot();}catch(e){T.botErr=String(e);}}if(smpAcc>=1){smpAcc=0;sample();}
+    {const W=cur(),P=G.curPlan;if(P&&P.wave===G.wave){W.recov=P.recovery?P.recovery.reason:0;W.tough=P.cmdTough||0;W.adapt=P.cmd?P.cmd.adapt:[];}}
     if(window.CMD_AI){const L=CMD_AI.log;while(logI<L.length){const e=L[logI++];const W=T.waves[e.w]||cur();W.tactics.push(e.k);}}
     if(G.wave>maxW||G.victoryShown)break;}
   let z=0;for(const q of zombies)if(q.alive)z++;return{wave:G.wave,t:Math.round(G.time),z,done:G.mode!=='play'||G.wave>maxW||!!G.victoryShown};};
