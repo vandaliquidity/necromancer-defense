@@ -1,0 +1,422 @@
+'use strict';
+// v5.8 Commander AI (Act I, wave 15+): bosses lead their hordes as commanders. Formations, tactics and
+// adaptation to the player's defence. Group-level steering only: one route per group, per-member slot targets.
+(() => {
+  const API = window.CMD_AI = { log: [], groups: new Map(), active: false, intelLines: () => [], version: 1 };
+  if (typeof ACT2 !== 'undefined' && ACT2) return;
+  const START = 15, MAX_MEMBERS = 110, FEINT_MAX = 26;
+  // 'Commanded': followers fight harder while their commander lives (kill the commander to break them)
+  const BUFF = API.BUFF = { dmg: 1.35, def: .75, warband: .2, perWave: .025, ramp: .1, pressUp: .12, pressDown: .3, pressMax: 1.2 };
+  const SPLASH = new Set(['obelisk', 'pyre', 'catapult', 'cauldron', 'lich', 'mortar', 'bell', 'base']);
+  const SINGLE = new Set(['spike', 'soulLance', 'sniper', 'outpost']);
+  const FREE_TYPES = new Set(['lanternEater', 'hound', 'sapper', 'burrower', 'shroud', 'leviathan', 'stalker', 'alphaHound', 'pit']);
+  const TITLES = { bruteMini: ['Bone Marshal', 'Marrow Marshal', 'Skull Marshal'], abomination: ['Flesh Warlord', 'Stitched Warlord'], plagueMother: ['Plague Matriarch', 'Blight Matriarch'],
+    gravelord: ['Gravelord', 'Grave Tyrant'], rotKing: ['Rot King'], captain: ['Bone Captain', 'Ash Captain', 'Rib Captain'] };
+  const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const DNAME = { N: 'north', NE: 'north-east', E: 'east', SE: 'south-east', S: 'south', SW: 'south-west', W: 'west', NW: 'north-west' };
+  const DVEC = DIRS.map((d, i) => { const a = -Math.PI / 2 + i * Math.PI / 4; return [Math.cos(a), Math.sin(a)]; });
+  const secIdx = s => Math.max(0, DIRS.indexOf(s));
+  const angIdx = (dx, dy) => ((Math.round((Math.atan2(dy, dx) + Math.PI / 2) / (Math.PI / 4)) % 8) + 8) % 8;
+  const secDiff = (a, b) => { const d = Math.abs(a - b) % 8; return Math.min(d, 8 - d); };
+  const groups = API.groups;
+  const live = () => !ACT2 && G.act !== 2 && G.mode === 'play';
+  let curTT = null; // tower type currently dealing damage
+  const cur = { w: 0, side: new Float64Array(8), splash: 0, single: 0, tower: 0, minion: 0, mage: 0, hero: 0, spells: {}, areaSp: {}, area: 0 };
+  const AREA = new Set(['meteor', 'hex', 'plague', 'madness', 'sacrifice', 'cata', 'frost', 'tempest']);
+  function resetCur() { cur.w = G.wave; cur.side.fill(0); cur.splash = cur.single = cur.tower = cur.minion = cur.mage = cur.hero = cur.area = 0; cur.spells = {}; cur.areaSp = {}; cur.base0 = baseFrac(); cur.tw0 = towerCount(); }
+  function towerCount() { try { let n = 0; for (const b of buildings) if (b.alive && b !== G.base && b.type !== 'wall' && b.type !== 'base' && b.type !== 'ramp' && b.type !== 'gate') n++; return n; } catch (e) { return 0; } }
+  function baseFrac() { try { const b = G && G.base; return b && b.maxHp ? b.hp / b.maxHp : 1; } catch (e) { return 1; } }
+  const adapt = () => G.cmdAdapt || (G.cmdAdapt = { hist: [], active: [], nid: 1 });
+  function lg(k, g, extra) { API.log.push(Object.assign({ w: G.wave, k, t: Math.round(G.time), g: g ? g.id : 0 }, extra || {})); if (API.log.length > 600) API.log.splice(0, 200); }
+
+  // ---------------- defence reading ----------------
+  function towerDps(b) { const r = bStat(b, 'rate') || 1, d = bStat(b, 'dmg') || 0; return d / Math.max(.2, r) * (SPLASH.has(b.type) ? 1.5 : 1); }
+  function readDefence() {
+    const B = G.base; const out = { str: new Float64Array(8), rdef: new Float64Array(8).fill(360), walls: new Int32Array(8), wallN: 0, splashW: 0, singleW: 0 };
+    if (!B) return out;
+    const tw = [];
+    for (const b of buildings) { if (!b.alive || b.siegeEnemy) continue;
+      if (b.type === 'wall' || /gate/i.test(b.type)) { const d = Math.hypot(b.x - B.x, b.y - B.y); if (d < 800) { out.walls[angIdx(b.x - B.x, b.y - B.y)]++; out.wallN++; } continue; }
+      const R = bStat(b, 'range'); if (!R || !TOWERS[b.type] || !TOWERS[b.type].dmg) continue;
+      const w = (TOWERS[b.type].cost || 100) * (1 + (b.lvl || 0)); if (SPLASH.has(b.type)) out.splashW += w; else if (SINGLE.has(b.type)) out.singleW += w;
+      tw.push({ x: b.x, y: b.y, R: R + 10, dps: towerDps(b) }); }
+    for (let s = 0; s < 8; s++) { const [ux, uy] = DVEC[s];
+      for (let d = 120; d <= 980; d += 70) { const px = B.x + ux * d, py = B.y + uy * d; let cov = 0;
+        for (const t of tw) { const dx = px - t.x, dy = py - t.y; if (dx * dx + dy * dy < t.R * t.R) cov += t.dps; }
+        if (cov > 0) { out.str[s] += cov * (d < 520 ? 1 : .5); out.rdef[s] = Math.max(out.rdef[s], d + 70); } } }
+    return out;
+  }
+  // ---------------- adaptation profile ----------------
+  function finishWaveStats() {
+    if (!cur.w || cur.w < 10) { resetCur(); return; }
+    const A = adapt(); const ms = units.filter(u => !u.dead && u.utype !== 'hero' && u.utype !== 'rboss');
+    const def = readDefence();
+    A.hist.push({ w: cur.w, side: Array.from(cur.side, v => Math.round(v)), splash: Math.round(cur.splash), single: Math.round(cur.single), tower: Math.round(cur.tower), minion: Math.round(cur.minion), mageD: Math.round(cur.mage),
+      hero: Math.round(cur.hero), spells: cur.spells, areaSp: cur.areaSp, area: cur.area, minions: ms.length, mages: ms.filter(u => u.utype === 'mage').length, walls: def.wallN, splashW: Math.round(def.splashW), singleW: Math.round(def.singleW) });
+    while (A.hist.length > 3) A.hist.shift();
+    // war council: a wave the defence held cleanly makes the commanders send tougher veterans next time; a wave that hurt you eases off
+    if (cur.w >= START) { const tl = cur.tw0 ? (cur.tw0 - towerCount()) / cur.tw0 : 0; const held = baseFrac() >= (cur.base0 == null ? 1 : cur.base0) - .05 && tl < .15; A.lostTw = Math.round(Math.max(0, tl) * 100); A.press = Math.max(0, Math.min(BUFF.pressMax, (A.press || 0) + (held ? BUFF.pressUp : -BUFF.pressDown))); A.held = held; }
+    resetCur();
+  }
+  function profile() {
+    const H = adapt().hist; if (!H.length) return null; const wsum = H.reduce((s, h, i) => s + (i + 1), 0);
+    const avg = f => H.reduce((s, h, i) => s + f(h) * (i + 1), 0) / wsum;
+    const side = new Float64Array(8); for (let s = 0; s < 8; s++) side[s] = avg(h => h.side[s] || 0);
+    const sideT = side.reduce((a, b) => a + b, 0) || 1;
+    const dmgSplash = avg(h => h.splash), dmgSingle = avg(h => h.single), wSplash = avg(h => h.splashW), wSingle = avg(h => h.singleW);
+    const splashShare = .5 * (dmgSplash / Math.max(1, dmgSplash + dmgSingle)) + .5 * (wSplash / Math.max(1, wSplash + wSingle));
+    const spells = {}; for (const h of H) for (const k in (h.areaSp || {})) spells[k] = (spells[k] || 0) + h.areaSp[k] / H.length;
+    const top = Object.entries(spells).sort((a, b) => b[1] - a[1])[0];
+    const all = avg(h => h.tower + h.minion + h.hero) || 1;
+    return { side, sideShare: Array.from(side, v => v / sideT), splashShare, minions: avg(h => h.minions), mageShare: avg(h => h.mages) / Math.max(1, avg(h => h.minions)), mageDmg: avg(h => h.mageD) / all,
+      minionShare: avg(h => h.minion) / all, areaPerWave: avg(h => h.area), topSpell: top ? top[0] : null, topSpellN: top ? top[1] : 0, walls: avg(h => h.walls) };
+  }
+  const spellName = id => { if (id === 'cata') return 'Grave Cataclysm'; try { return (NODE[id] && NODE[id].name) || id; } catch (e) { return id; } };
+  function chooseAdaptations(P, def) {
+    const out = [];
+    if (!P) return out;
+    if (P.splashShare >= .56) out.push({ k: 'spread', score: P.splashShare, txt: `spreads out vs your splash towers (${Math.round(P.splashShare * 100)}%)` });
+    else if (P.splashShare <= .36) out.push({ k: 'rush', score: 1 - P.splashShare, txt: `rushes your single-target towers (${Math.round((1 - P.splashShare) * 100)}%)` });
+    const ss = P.sideShare, mx = Math.max(...ss), mi = ss.indexOf(mx);
+    if (mx >= .3) out.push({ k: 'killzone', score: mx, s: mi, txt: `feints at your ${DNAME[DIRS[mi]]} kill zone` });
+    const st = Array.from(def.str), smax = Math.max(...st), smin = Math.min(...st), wi = st.indexOf(smin);
+    if (smax > 0 && smin < smax * .5) out.push({ k: 'weakside', score: 1 - smin / smax, s: wi, txt: `hits your weak ${DNAME[DIRS[wi]]} side` });
+    if (P.minions >= 8 && (P.mageShare >= .3 || P.mageDmg >= .2)) out.push({ k: 'warded', score: Math.max(P.mageShare, P.mageDmg * 1.5), txt: `wards its ranks vs your mages (${Math.round(P.mageShare * 100)}% of your army)` });
+    if (P.minions >= 18 || P.minionShare >= .45) out.push({ k: 'armored', score: Math.min(1, P.minions / 30 + P.minionShare), txt: `leads with armoured Fat Tanks vs your army of ${Math.round(P.minions)}` });
+    if (P.areaPerWave >= 4) out.push({ k: 'scatter', score: Math.min(1, P.areaPerWave / 10), txt: `scatters from your ${P.topSpell ? spellName(P.topSpell) : 'area spells'} (${Math.round(P.areaPerWave)} area casts/wave)` });
+    if (P.walls >= 16) out.push({ k: 'siege', score: Math.min(1, P.walls / 40), txt: `brings extra rams for your ${Math.round(P.walls)} walls` });
+    out.sort((a, b) => b.score - a.score);
+    return out.slice(0, 4);
+  }
+  // ---------------- plan shaping (next wave, at wave start) ----------------
+  function titleFor(type, used) { const L = TITLES[type] || [((BOSSES[type] || ZOMBIES[type] || {}).name || 'Warlord')]; const n = used[type] = (used[type] || 0) + 1; return L[(n - 1) % L.length] + (n > L.length ? ' ' + 'II III IV V'.split(' ')[Math.min(3, Math.floor((n - 1) / L.length) - 1)] : ''); }
+  function shapePlan(plan) {
+    if (!plan || plan.cmd || plan.wave < START || ACT2) return plan;
+    const A = adapt(), P = profile(), def = readDefence(), ad = chooseAdaptations(P, def), has = k => ad.find(a => a.k === k);
+    A.active = ad.map(a => ({ k: a.k, txt: a.txt, s: a.s }));
+    const R = Math.random; const S = plan.spawns; const W = MW, H = MH;
+    const pushable = s => s.sector !== 'GRAVE' && !s.boss && !FREE_TYPES.has(s.type) && !s.cg;
+    let cmds = S.filter(s => s.boss && !FREE_TYPES.has(s.type));
+    const fronts = plan.fronts && plan.fronts.length ? plan.fronts : (plan.sectors || ['N']);
+    if (!cmds.length) { // no boss this wave: a Bone Captain (promoted Fat Tank) leads the main push
+      let c = S.find(s => s.push && s.type === 'fatTank') || S.find(s => s.push && pushable(s)) || S.find(pushable);
+      if (c) { c.type = 'fatTank'; c.captain = 1; cmds = [c]; } }
+    const used = {}; const specs = [];
+    cmds.forEach((c, i) => { const id = A.nid++; const sec = fronts[i % fronts.length]; c.sector = sec; Object.assign(c, randomEdgePoint(sec, W, H, R)); c.cg = id; c.cmd = 1;
+      specs.push({ id, role: 'main', title: titleFor(c.captain ? 'captain' : c.type, used), sector: sec, members: 0, rams: 0 }); });
+    // members: the main push (and its rams), split by front
+    const pool = S.filter(s => s.push && pushable(s));
+    const bySpec = specs.map(() => []);
+    pool.forEach((s, i) => { let k = specs.findIndex(sp => sp.sector === s.sector); if (k < 0 || specs.filter(sp => sp.sector === s.sector).length > 1) k = i % specs.length; if (bySpec[k].length < MAX_MEMBERS) bySpec[k].push(s); });
+    // feint: a detachment from the biggest group strikes another side first
+    const big = bySpec.reduce((bi, l, i) => l.length > bySpec[bi].length ? i : bi, 0);
+    let feint = null;
+    if (specs.length && bySpec[big].length >= 34 && (has('killzone') || R() < .4)) {
+      const kz = has('killzone'); const mainS = secIdx(specs[big].sector);
+      let fs = kz && secDiff(kz.s, mainS) >= 2 ? kz.s : (mainS + (R() < .5 ? 2 : 6) + (R() < .4 ? 1 : 0)) % 8;
+      const n = Math.min(FEINT_MAX, Math.round(bySpec[big].length * .2)); const det = bySpec[big].filter(s => s.type !== 'boneWhale').slice(-n);
+      bySpec[big] = bySpec[big].filter(s => !det.includes(s));
+      const cap = det.find(s => s.type === 'fatTank') || det[0];
+      if (cap) { const id = A.nid++; cap.type = 'fatTank'; cap.captain = 1; cap.cmd = 1; cap.cg = id; det.splice(det.indexOf(cap), 1); det.unshift(cap);
+        feint = { id, role: 'feint', title: titleFor('captain', used), sector: DIRS[fs], members: 0, rams: 0, of: specs[big].id, kz: !!(kz && kz.s === fs) };
+        specs.push(feint); bySpec.push(det); } }
+    // adaptation: composition changes (fair caps)
+    const conv = (list, from, to, frac) => { let n = Math.round(list.length * frac); for (const s of list) { if (n <= 0) break; if (s.type === from && !s.cmd) { s.type = to; n--; } } };
+    bySpec.forEach((list, k) => { if (specs[k].role !== 'main') return;
+      if (has('rush')) conv(list, 'shambler', 'runner', .2);
+      if (has('armored')) conv(list, 'shambler', 'fatTank', .1);
+      if (has('siege') && plan.wave >= 16) { const base = list[0] || cmds[k]; if (base) { list.push({ t: base.t, type: 'boneWhale', sector: specs[k].sector, x: 0, y: 0, hpMul: plan.hpMul, spdMul: 1, push: 1 }); S.push(list[list.length - 1]); } } });
+    // warband: each commander brings reinforcements of its own troop mix (+20% at wave 15, +2.5%/wave after)
+    bySpec.forEach((list, k) => { if (specs[k].role !== 'main') return; const inf = list.filter(s => !s.cmd && s.type !== 'boneWhale'); const n = Math.min(MAX_MEMBERS + 30 - list.length, Math.round(inf.length * (BUFF.warband + BUFF.perWave * (plan.wave - START))));
+      for (let i = 0; i < n && inf.length; i++) { const src = inf[i % inf.length]; const c = Object.assign({}, src); delete c.cmd; list.push(c); S.push(c); } });
+    // escalation: veterans get tougher every wave past 15, more so while your defence keeps holding
+    const tough = 1 + BUFF.ramp * (plan.wave - START + 1) + (A.press || 0); plan.cmdTough = +tough.toFixed(2);
+    for (const s of S) { if (s.sector === 'GRAVE') continue; s.hpMul = (s.hpMul || plan.hpMul || 1) * (s.boss ? 1 + (tough - 1) * .5 : tough); }
+    A.active.push({ k: 'veterans', txt: `veterans +${Math.round((tough - 1) * 100)}% toughness${A.held === false ? ' (eased: your line buckled last wave)' : A.press >= .1 ? ' (your defence held — they escalate)' : ''}`, s: -1 });
+    // positions + timing: members gather at their commander's edge point and march out together
+    bySpec.forEach((list, k) => { const sp = specs[k]; const c = list[0] && list[0].cmd ? list[0] : S.find(s => s.cg === sp.id && s.cmd);
+      if (!c) return; if (c.sector !== sp.sector) { c.sector = sp.sector; Object.assign(c, randomEdgePoint(sp.sector, W, H, R)); }
+      const mem = list.filter(s => s !== c); const tMin = Math.min(c.t, ...mem.map(s => s.t)), tMax = Math.max(c.t, ...mem.map(s => s.t)), span = Math.max(.1, tMax - tMin);
+      let t0 = tMin; if (sp.role === 'feint') t0 = Math.max(1, tMin - 6);
+      c.t = +t0.toFixed(2);
+      mem.forEach((s, i) => { s.cg = sp.id; s.sector = sp.sector; s.x = c.x + (R() - .5) * 3; s.y = c.y + (R() - .5) * 3; s.t = +(t0 + .4 + (s.t - tMin) / span * Math.min(9, span)).toFixed(2);
+        s.crole = s.type === 'boneWhale' ? 'ram' : s.type === 'runner' ? 'skirm' : s.type === 'fatTank' ? 'shield' : s.type === 'spitter' ? 'rear' : 'line'; });
+      sp.members = mem.length; sp.rams = mem.filter(s => s.crole === 'ram').length; });
+    S.sort((a, b) => a.t - b.t);
+    plan.total = S.length; plan.duration = Math.max(plan.duration || 0, ...S.map(s => s.t));
+    const cnt = {}; S.forEach(s => { if (s.sector !== 'GRAVE') cnt[s.sector] = (cnt[s.sector] || 0) + 1; }); const en = S.filter(s => s.sector !== 'GRAVE').length;
+    plan.warnings = Object.entries(cnt).map(([sector, n]) => ({ sector, count: n, intensity: n / Math.max(1, en), boss: S.some(s => s.boss && s.sector === sector) }));
+    plan.cmd = { groups: specs, adapt: ad.map(a => a.k), rush: !!has('rush'), spread: !!has('spread') || !!has('scatter'), scatter: !!has('scatter'), warded: !!has('warded'), weak: has('weakside') ? has('weakside').s : -1, kz: has('killzone') ? has('killzone').s : -1 };
+    return plan;
+  }
+  // ---------------- runtime groups ----------------
+  function specFor(id) { for (const e of G.emitters) { const c = e.plan && e.plan.cmd; if (c) { const s = c.groups.find(g => g.id === id); if (s) return { s, plan: e.plan }; } } return null; }
+  function makeGroup(id) {
+    const f = specFor(id); if (!f) return null; const { s, plan } = f;
+    const g = { id, role: s.role, title: s.title, sector: s.sector, expect: s.members, of: s.of || 0, kz: s.kz, wave: G.wave, cmd: null, members: [], state: 'muster', t: 0, dt: 0, ax: 0, ay: 0, hx: 0, hy: 1,
+      form: 'column', spread: plan.cmd.spread ? 1.6 : 1, rush: plan.cmd.rush, scatter: plan.cmd.scatter, warded: plan.cmd.warded, weak: plan.cmd.weak, kzS: plan.cmd.kz, route: [], ri: 0, peak: 0, slots: null, tactics: [], retreated: false, target: null, scatterT: 0, wallT: null };
+    groups.set(id, g); return g;
+  }
+  function attach(z, s) {
+    if (!s.cg || !live()) return; let g = groups.get(s.cg) || makeGroup(s.cg); if (!g) return;
+    if (s.cmd) { g.cmd = z; z.cmdG = g.id; z.cg = g.id; g.ax = z.x; g.ay = z.y; const B = G.base; if (B) { const d = Math.hypot(B.x - z.x, B.y - z.y) || 1; g.hx = (B.x - z.x) / d; g.hy = (B.y - z.y) / d; }
+      if (s.captain) { z.captain = 1; z.maxHp *= 7; z.hp = z.maxHp; z.armor += 3; z.dmg *= 1.6; z.r *= 1.18; z.bounty *= 6; }
+      z.cmdTitle = g.title; return; }
+    if (!g.cmd || !g.cmd.alive) { return; } // commander gone: stragglers fight on their own
+    if (g.members.length >= MAX_MEMBERS + 30) return;
+    z.cg = g.id; buff(z); z.crole = s.crole || 'line'; if (g.warded) { z.cward = 1; if (z.type === 'fatTank') z.armor += 2; }
+    g.members.push(z); g.peak = Math.max(g.peak, g.members.length); g.slots = null;
+  }
+  function buff(z) { if (!z.cbuff) { z.cbuff = 1; z.dmg *= BUFF.dmg; } }
+  function unbuff(z) { if (z.cbuff) { z.cbuff = 0; z.dmg /= BUFF.dmg; } }
+  function recruit(g, z, role) { if (g.members.length >= MAX_MEMBERS || z.cg || z.boss || z.elite || FREE_TYPES.has(z.type)) return; z.cg = g.id; buff(z); z.crole = role; if (g.warded) z.cward = 1; g.members.push(z); g.peak = Math.max(g.peak, g.members.length); g.slots = null; }
+  function bark(g, text, col) {
+    const el = document.getElementById('cmdBark'); if (el) { el.innerHTML = text; el.style.color = col || '#ffcf8a'; el.style.opacity = 1; el._t = 3.6; }
+    if (g && g.cmd && g.cmd.alive) { g.barkTxt = text.replace(/<[^>]+>/g, ''); g.barkT = 3.2; }
+    try { sfx('bossHorn'); } catch (e) {}
+  }
+  function tactic(g, k, text) { if (!g.tactics.includes(k)) g.tactics.push(k); lg(k, g); if (text) bark(g, text); }
+  const nm = g => g.cmd && g.cmd.captain ? `The ${g.title}` : `The ${g.title}`;
+  // route around the defence: points outside every tower's reach
+  function stagePoint(sIdx, def, extra) { const B = G.base; const [ux, uy] = DVEC[sIdx]; const r = Math.max(380, def.rdef[sIdx] + (extra || 40));
+    return { x: clamp(B.x + ux * r, 3 * T, WPX - 3 * T), y: clamp(B.y + uy * r, 3 * T, HPX - 3 * T) }; }
+  function legPath(ax, ay, bx, by) { let p = []; try { p = findPath(ax, ay, bx, by); } catch (e) { p = []; } if (!p.length || dist(p[p.length - 1].x, p[p.length - 1].y, bx, by) > 3 * T) p.push({ x: bx, y: by }); return p; }
+  function planRoute(g, toS, def) {
+    const B = G.base, c = g.cmd; const fromS = angIdx(c.x - B.x, c.y - B.y); const pts = [];
+    const dirn = ((toS - fromS + 8) % 8) <= 4 ? 1 : -1; let s = fromS; let guard = 0; const arcR = Math.max(...def.rdef) + 140;
+    const curD = Math.hypot(c.x - B.x, c.y - B.y);
+    while (s !== toS && guard++ < 8) { s = (s + dirn + 8) % 8; if (s === toS) break; const [ux, uy] = DVEC[s]; const r = Math.min(Math.max(arcR, 420), Math.max(curD * .95, def.rdef[s] + 160));
+      pts.push({ x: clamp(B.x + ux * r, 3 * T, WPX - 3 * T), y: clamp(B.y + uy * r, 3 * T, HPX - 3 * T) }); }
+    const st = stagePoint(toS, def, 60); pts.push(st);
+    let route = [], px = c.x, py = c.y; for (const p of pts) { route = route.concat(legPath(px, py, p.x, p.y)); px = p.x; py = p.y; }
+    g.route = route; g.ri = 0; g.stage = st; g.toS = toS;
+  }
+  function decide(g) {
+    const B = G.base; if (!B || !g.cmd) return; const def = readDefence(); const c = g.cmd; const S0 = angIdx(c.x - B.x, c.y - B.y);
+    g.def = def; const ram = g.members.some(m => m.alive && m.crole === 'ram');
+    if (g.role === 'feint') { planRoute(g, S0, def); g.rush = true; tactic(g, 'feint', `${nm(g)} feints from the <b>${DNAME[DIRS[S0]].toUpperCase()}</b>!`); g.state = 'march'; return; }
+    // choose a lane: spawn side and its neighbours, scored by tower strength (+walls) and detour length
+    const smax = Math.max(1, ...def.str); let best = S0, bs = 1e18;
+    for (const dS of [0, 1, -1, 2, -2, 3, -3]) { const s = (S0 + dS + 8) % 8; let sc = def.str[s] / smax + Math.abs(dS) * .16 + (ram ? 0 : def.walls[s] * .02);
+      if (g.weak === s) sc -= .25; if (g.kzS === s) sc += .2; for (const o of groups.values()) if (o !== g && o.role === 'main' && o.toS === s && o.state !== 'done') sc += .12;
+      if (sc < bs) { bs = sc; best = s; } }
+    planRoute(g, best, def); g.state = 'march';
+    const dd = secDiff(best, S0), where = DNAME[DIRS[best]];
+    if (dd >= 2) tactic(g, 'flank', `${nm(g)} flanks <b>${where}</b>!`);
+    else if (dd === 1) tactic(g, 'lane', `${nm(g)} shifts to the <b>${where}</b> approach`);
+    else tactic(g, 'column', `${nm(g)} marches from the <b>${where}</b> in column`);
+    if (g.weak === best) lg('weakside', g);
+    // siege: rams + walls on that side -> shield wall in front of the rams, go for the wall/gate
+    if (ram && def.walls[best] > 0) { g.siege = true; }
+  }
+  function nearestWall(g) { const B = G.base; let bb = null, bd = 1e18; const st = g.stage || { x: g.ax, y: g.ay };
+    for (const b of buildings) { if (!b.alive || b.siegeEnemy || !(b.type === 'wall' || /gate/i.test(b.type))) continue; const d = dist(b.x, b.y, st.x, st.y); if (d < bd && d < 700) { bd = d; bb = b; } } return bb; }
+  function nearestTarget(g) { let bb = null, bd = 1e18; for (const b of buildings) { if (!b.alive || b.siegeEnemy || b.type === 'wall' || b.type === 'ramp') continue; const d = dist(b.x, b.y, g.ax, g.ay); if (d < bd) { bd = d; bb = b; } } return bb || G.base; }
+  function setHeading(g, tx, ty) { const dx = tx - g.ax, dy = ty - g.ay, d = Math.hypot(dx, dy); if (d > 1) { const nx = dx / d, ny = dy / d; g.hx += (nx - g.hx) * .25; g.hy += (ny - g.hy) * .25; const n = Math.hypot(g.hx, g.hy) || 1; g.hx /= n; g.hy /= n; } }
+  // ---------------- formation slots ----------------
+  function buildSlots(g) {
+    const M = g.members.filter(z => z.alive && z.cg === g.id); g.members = M;
+    const spBase = 26 * g.spread * (g.scatterT > 0 ? 1.7 : 1); const roles = { ram: [], skirm: [], shield: [], line: [], rear: [] };
+    for (const z of M) (roles[z.crole] || roles.line).push(z);
+    const out = new Map(); const form = g.form;
+    const place = (list, cols, f0, sp, df) => { list.forEach((z, k) => { const row = Math.floor(k / cols), col = k % cols, inRow = Math.min(cols, list.length - row * cols);
+      out.set(z, [f0 - row * (df || sp), (col - (inRow - 1) / 2) * sp]); }); return Math.ceil(list.length / cols); };
+    if (form === 'column') {
+      const core = roles.shield.concat(roles.line, roles.ram, roles.rear); const cols = clamp(Math.round(Math.sqrt(core.length / 3)), 3, 7);
+      place(core, cols, -spBase * 1.2, spBase);
+      roles.skirm.forEach((z, k) => { const side = k % 2 ? 1 : -1, row = Math.floor(k / 2); out.set(z, [-row * spBase * 1.6, side * (cols / 2 + 1.6) * spBase]); });
+    } else {
+      // line / wedge / shield: engage formations facing the target
+      const front = form === 'shield' ? roles.shield.concat(roles.line) : roles.shield.concat(roles.line);
+      const cols = clamp(Math.round(Math.sqrt(front.length * 3)), 5, 16);
+      if (form === 'wedge') { let k = 0, row = 0; while (k < front.length) { const n = 2 * row + 1; for (let j = 0; j < n && k < front.length; j++, k++) out.set(front[k], [spBase * (2.2 - row * .9), (j - (n - 1) / 2) * spBase]); row++; } }
+      else { const rows = place(front, cols, spBase * (form === 'shield' ? 3 : 2), form === 'shield' ? spBase * .85 : spBase); }
+      const width = cols * spBase;
+      roles.ram.forEach((z, k) => out.set(z, [spBase * .3, (k - (roles.ram.length - 1) / 2) * spBase * 2.4]));
+      roles.rear.forEach((z, k) => out.set(z, [-spBase * 1.5 - Math.floor(k / 8) * spBase, ((k % 8) - 3.5) * spBase]));
+      roles.skirm.forEach((z, k) => { const side = k % 2 ? 1 : -1, row = Math.floor(k / 2); out.set(z, [spBase * (1.5 - row * .9), side * (width / 2 + spBase * 1.5)]); });
+    }
+    g.slots = out; g.slotT = .3;
+  }
+  function slotPos(g, z) { const o = g.slots && g.slots.get(z); if (!o) return null; const nx = -g.hy, ny = g.hx; return [g.ax + g.hx * o[0] + nx * o[1], g.ay + g.hy * o[0] + ny * o[1]]; }
+  function pace(g, lead) { const c = g.cmd; const wm = Math.min(1.35, 1 + .015 * (G.wave - 1)); let p = Math.max(.75 * SPD * wm, (c ? c.spd0 || c.spd : 0)); if (g.rush) p *= 1.2; const B = G.base;
+    if (B && !(c && c.vis) && Math.hypot(g.ax - B.x, g.ay - B.y) > 850) p *= 1.5; if (g.state === 'retreat') p *= 1.2; else if (lead && (g.state === 'march' || g.state === 'advance')) p *= g.coh < .4 ? .35 : g.coh < .65 ? .7 : 1; return p; }
+  // ---------------- per-group tick (5 Hz decisions, anchor every frame) ----------------
+  function groupTick(g, dt) {
+    const c = g.cmd; g.t += dt; g.barkT = Math.max(0, (g.barkT || 0) - dt); g.scatterT = Math.max(0, g.scatterT - dt);
+    if (!c || !c.alive) { if (g.state !== 'done' && g.state !== 'broken') breakGroup(g, c); return; }
+    g.ax = c.x; g.ay = c.y; g.slotT = (g.slotT || 0) - dt; if (!g.slots || g.slotT <= 0) buildSlots(g);
+    const alive = g.members.length; g.dt -= dt; if (g.dt > 0) return; g.dt = .2;
+    if (g.slots && alive) { let ok = 0, n = 0; for (const z of g.members) { if (z.cfight > G.time) continue; n++; const p = slotPos(g, z); if (p && Math.abs(z.x - p[0]) + Math.abs(z.y - p[1]) < 110) ok++; } g.coh = n ? ok / n : 1; } else g.coh = 1;
+    if (g.state === 'muster') { const spawned = alive + (g.lost || 0); if (spawned >= g.expect * .7 || g.t > 10 || (g.expect === 0 && g.t > 1.5)) decide(g); return; }
+    if (g.state === 'march') { if (g.ri >= g.route.length) { g.state = 'mass'; g.massT = 0; g.form = g.siege ? 'shield' : (g.rush ? 'wedge' : 'line');
+        if (g.role === 'feint' || g.rush) { startAdvance(g); return; }
+        tactic(g, 'mass', `${nm(g)} masses out of range in the <b>${DNAME[DIRS[g.toS]]}</b>…`); g.slots = null; } return; }
+    if (g.state === 'mass') { g.massT += .2; let ready = 0; for (const z of g.members) { const p = slotPos(g, z); if (p && dist(z.x, z.y, p[0], p[1]) < 60) ready++; }
+      const frac = alive ? ready / alive : 1; let wait = g.massT < 3 || (frac < .75 && g.massT < 9);
+      const feint = [...groups.values()].find(o => o.role === 'feint' && o.of === g.id && o.state !== 'done');
+      if (feint && !(feint.state === 'engage' && feint.engT > 5) && feint.state !== 'broken' && g.massT < 18) wait = true;
+      const ally = [...groups.values()].find(o => o !== g && o.role === 'main' && o.wave === g.wave && (o.state === 'march' || o.state === 'mass' || o.state === 'muster') && secDiff(o.toS ?? 0, g.toS) >= 3);
+      if (ally && g.massT < 14 && ally.state !== 'mass') wait = true; else if (ally && ally.state === 'mass' && !g.pincer) { g.pincer = ally.pincer = true; tactic(g, 'pincer', `Pincer! ${nm(g)} and the ${ally.title} strike together`); }
+      if (!wait) { if (feint) tactic(g, 'mainbody', `The ${g.title}'s main body hits the <b>${DNAME[DIRS[g.toS]].toUpperCase()}</b>!`); startAdvance(g); } return; }
+    if (g.state === 'advance') { const tg = g.target; if (!tg || !tg.alive) { g.target = g.siege ? nearestWall(g) || nearestTarget(g) : nearestTarget(g); }
+      let fighting = 0; for (const z of g.members) if (z.cfight > G.time) fighting++;
+      const d = g.target ? rectDist(g.ax, g.ay, g.target) : 0; g.advT = (g.advT || 0) + .2;
+      if (g.siege) { if (!g.wallT || !g.wallT.alive) { g.wallT = nearestWall(g); if (!g.wallT) { release(g); return; } }
+        if (g.advT > 40) release(g); return; }
+      if (d < 110 || fighting > alive * .25 || g.advT > 30 || c.stuck > 2) release(g); return; }
+    if (g.state === 'engage') { g.engT = (g.engT || 0) + .2;
+      if (!g.retreated && g.role === 'main' && c.type !== 'rotKing' && !c.captain && g.peak >= 30 && alive >= 8 && alive < g.peak * .35 && c.hp < c.maxHp * .45 && g.engT > 6) startRetreat(g); return; }
+    if (g.state === 'retreat') { g.retT += .2; const st = g.stage;
+      if (dist(c.x, c.y, st.x, st.y) < 60 || g.retT > 14) { g.regT = (g.regT || 0) + .2; c.hp = Math.min(c.maxHp, c.hp + c.maxHp * .02 * .2);
+        if (g.regT < 1) { let n = 0; hashQuery(zh, c.x, c.y, 320, o => { if (n < 30 && o.alive && !o.cg && !o.boss && !o.elite && o.rise <= 0 && !FREE_TYPES.has(o.type)) { recruit(g, o, o.type === 'runner' ? 'skirm' : o.type === 'fatTank' ? 'shield' : 'line'); n++; } }); }
+        if (g.regT > 6) { tactic(g, 'reform', `${nm(g)} returns to the attack!`); startAdvance(g); } } return; }
+  }
+  function startAdvance(g) { g.state = 'advance'; g.advT = 0; g.form = g.siege ? 'shield' : (g.rush || g.role === 'feint' ? 'wedge' : 'line'); g.slots = null;
+    if (g.siege) { g.wallT = nearestWall(g); if (g.wallT) tactic(g, 'siege', `${nm(g)} brings rams against your wall — shield wall forward!`); else g.siege = false; }
+    g.target = g.siege ? g.wallT : nearestTarget(g);
+    if (g.rush && g.role !== 'feint') tactic(g, 'rush', `${nm(g)} rushes your towers!`);
+    else if (!g.siege && g.role !== 'feint') tactic(g, 'charge', `${nm(g)} charges!`); }
+  function release(g) { g.state = 'engage'; g.engT = 0; g.slots = null; lg('engage', g); }
+  function startRetreat(g) { const B = G.base, c = g.cmd; g.retreated = true; g.state = 'retreat'; g.retT = 0; g.regT = 0; g.form = 'column'; g.slots = null;
+    const def = readDefence(); const s = angIdx(c.x - B.x, c.y - B.y); g.stage = stagePoint(s, def, 160); g.route = legPath(c.x, c.y, g.stage.x, g.stage.y); g.ri = 0;
+    tactic(g, 'retreat', `${nm(g)} pulls back to regroup!`); }
+  function breakGroup(g, c) {
+    const was = g.state; g.state = g.members.length ? 'broken' : 'done'; lg('broken', g);
+    const x = c ? c.x : g.ax, y = c ? c.y : g.ay; let n = 0;
+    for (const z of g.members) { if (!z.alive) continue; z.cg = 0; unbuff(z); if (dist(z.x, z.y, x, y) < 420) { z.fearT = .6 + Math.random() * .7; z.fx = x; z.fy = y; n++; } }
+    g.members = [];
+    if (was !== 'done') bark(null, `${nm(g)} has fallen — ${n ? 'the horde panics!' : 'its warband scatters'}`, '#9fe36d');
+    g.state = 'done';
+  }
+  // ---------------- member steering ----------------
+  function steer(z, dt) {
+    const g = groups.get(z.cg); if (!g || g.state === 'done' || g.state === 'broken' || g.state === 'engage') { if (g && g.state === 'engage') return false; z.cg = 0; unbuff(z); return false; }
+    if (z.rise > 0 || z.stunT > 0 || z.fearT > 0 || z.mad || z.madAgg || z.burrow) return false;
+    if (z.cmdG && g.state === 'advance' && g.siege) return false;
+    // housekeeping that the normal update would have done
+    z.flash = Math.max(0, z.flash - dt); if (z.late) lateTick(z, dt); if (z.slowT > 0) z.slowT -= dt; z.lunge = Math.max(0, (z.lunge || 0) - dt);
+    if (z.boss) bossAbilities(z, dt);
+    if (!z.alive) return true;
+    // contact: fight what is in reach, then fall back into formation
+    z.cnT = (z.cnT || 0) - dt; if (z.cnT <= 0) { z.cnT = .2 + Math.random() * .1; const R = z.def.ranged ? z.def.ranged.range * T : 70; const u = nearestU(z.x, z.y, z.cmdG ? 90 : R);
+      z.cnear = !!u || (g.state === 'advance' && !!adjBuilding(z)); if (z.cnear) z.cfight = G.time + 1.5; }
+    if (z.cnear) return false;
+    if (z.cmdG) { // the commander walks the route; the formation follows
+      const sp0 = z.spd; z.spd = pace(g, true);
+      try {
+        if (g.state === 'muster' || g.state === 'mass' || (g.state === 'retreat' && g.ri >= g.route.length)) { const B = G.base; if (B) setHeading(g, B.x, B.y); z.vx = z.vy = 0; z.face = Math.atan2(g.hy, g.hx); if (g.state === 'mass' && g.target === undefined) {} return true; }
+        if (g.state === 'march' || g.state === 'retreat') { const p = g.route[g.ri]; if (!p) return true; if (dist(z.x, z.y, p.x, p.y) < 24) { g.ri++; return true; }
+          if (z.stuck > 1.5) { z.stuck = 0; g.route.splice(g.ri, 0, ...legPath(z.x, z.y, p.x, p.y).slice(0, -1)); }
+          setHeading(g, p.x, p.y); zMove(z, p.x, p.y, dt); return true; }
+        if (g.state === 'advance') { const tg = g.target || G.base; if (!tg) return true; setHeading(g, tg.x, tg.y); z.spd = pace(g, true) * (g.role === 'feint' || g.rush ? 1 : .9);
+          if (rectDist(z.x, z.y, tg) <= z.r + 6) { zAttack(z, tg, dt); return true; } if (z.stuck > 1) return false; zMove(z, tg.x, tg.y, dt); return true; }
+      } finally { z.spd = sp0; }
+      return true;
+    }
+    // siege: rams hammer the target wall, the shield wall stands in front of them
+    if (g.state === 'advance' && g.siege && g.wallT && g.wallT.alive) {
+      if (z.crole === 'ram') { const b = g.wallT; if (rectDist(z.x, z.y, b) <= z.r + 6) { zAttack(z, b, dt); return true; } const s0 = z.spd; z.spd = Math.max(z.spd, pace(g) * .8); zMove(z, b.x, b.y, dt); z.spd = s0; return true; }
+      const ram = g.members.find(m => m.crole === 'ram' && m.alive); const b = g.wallT;
+      if (ram) { const dx = b.x - ram.x, dy = b.y - ram.y, d = Math.hypot(dx, dy) || 1; const o = g.slots && g.slots.get(z) || [40, 0]; const lat = o[1], fw = Math.min(d - 30, 60 + (o[0] > 0 ? o[0] * .4 : 0));
+        const tx = ram.x + dx / d * fw - dy / d * lat * .8, ty = ram.y + dy / d * fw + dx / d * lat * .8; if (dist(z.x, z.y, tx, ty) > 8) { const s0 = z.spd; z.spd = Math.max(z.spd, pace(g)); zMove(z, tx, ty, dt); z.spd = s0; } else { z.vx = z.vy = 0; z.face = Math.atan2(dy, dx); } return true; }
+      return false;
+    }
+    const p = slotPos(g, z); if (!p) return false;
+    const d = dist(z.x, z.y, p[0], p[1]);
+    if (z.stuck > 1.2) { z.cunst = 1; z.stuck = 0; } if (z.cunst > 0) { z.cunst -= dt; zFlow(z, dt); return true; }
+    if (d < 5) { z.vx = z.vy = 0; z.face = Math.atan2(g.hy, g.hx); return true; }
+    const P = pace(g); const s0 = z.spd; z.spd = d > 90 ? P * 1.7 : d > 30 ? P * 1.3 : Math.min(P * 1.05, Math.max(P * .6, d * 3));
+    try { zMove(z, p[0], p[1], dt); } finally { z.spd = s0; }
+    return true;
+  }
+  // ---------------- hooks ----------------
+  const old = {};
+  old.startWave = startWave;
+  startWave = function () { if (live()) { finishWaveStats(); if (G.wave + 1 >= START) G.plan = shapePlan(G.plan || buildWave(G.wave + 1, { graves: graveTiles, seed: G.seed })); }
+    const r = old.startWave.apply(this, arguments); if (live()) { resetCur(); cur.w = G.wave; updateIntel(); } return r; };
+  const lastI = new WeakMap();
+  old.spawnZombie = spawnZombie;
+  spawnZombie = function (type, x, y) { const z = old.spawnZombie.apply(this, arguments);
+    try { if (live() && G.wave >= START) { let hit = false;
+        for (const e of G.emitters) { const i = e.i - 1; if (i < 0 || i <= (lastI.has(e) ? lastI.get(e) : -1)) continue; const s = e.plan.spawns[i]; if (s && s.type === type && s.sector !== 'GRAVE') { lastI.set(e, i); hit = true; if (s.cg) attach(z, s); break; } }
+        if (!hit && !z.boss) for (const g of groups.values()) if (g.cmd && g.cmd.alive && g.state !== 'engage' && g.state !== 'done' && g.state !== 'broken' && dist(g.cmd.x, g.cmd.y, x, y) < 90) { recruit(g, z, type === 'runner' ? 'skirm' : type === 'fatTank' ? 'shield' : 'line'); break; } } } catch (e) { console.warn(e); }
+    return z; };
+  old.updateZombie = updateZombie;
+  updateZombie = function (z, dt) { if (z.cg && z.alive) { let used = false; try { used = steer(z, dt); } catch (e) { console.warn(e); z.cg = 0; } if (used) return; } return old.updateZombie(z, dt); };
+  old.killZ = killZ;
+  killZ = function (z, src) { const r = old.killZ.apply(this, arguments); try { if (z.cmdG) { const g = groups.get(z.cmdG); if (g && g.state !== 'done') breakGroup(g, z); } else if (z.cg) { const g = groups.get(z.cg); if (g) g.lost = (g.lost || 0) + 1; } } catch (e) { console.warn(e); } return r; };
+  old.hurtZ = hurtZ;
+  hurtZ = function (z, amt, src, pierce, by) {
+    if (z && z.cward && by && by.utype === 'mage') amt *= .7;
+    if (z && z.cbuff && z.cg) amt *= BUFF.def;
+    const h0 = z && z.alive ? z.hp + (z.shield || 0) : 0; const r = old.hurtZ.call(this, z, amt, src, pierce, by);
+    try { if (z && G.wave >= 10 && G.base && !ACT2) { const d = Math.max(0, h0 - Math.max(0, z.hp) - (z.shield || 0)); if (d > 0) {
+          if (src === 'tower') { cur.tower += d; cur.side[angIdx(z.x - G.base.x, z.y - G.base.y)] += d; const tt = curTT; if (tt && SINGLE.has(tt)) cur.single += d; else cur.splash += d; }
+          else if (src === 'minion') { cur.minion += d; if (by && by.utype === 'mage') cur.mage += d; } else if (src === 'hero') cur.hero += d; } } } catch (e) {}
+    return r; };
+  old.updateBuilding = updateBuilding;
+  updateBuilding = function (b, dt) { const n0 = projs.length; curTT = b.type; try { return old.updateBuilding(b, dt); } finally { curTT = null; for (let i = n0; i < projs.length; i++) if (!projs[i].hostile) projs[i].ctt = b.type; } };
+  old.updateProj = updateProj;
+  updateProj = function (p, dt) { curTT = p.ctt || null; try { return old.updateProj(p, dt); } finally { curTT = null; } };
+  old.doCast = doCast;
+  doCast = function (id, x, y) { const ok = old.doCast.apply(this, arguments);
+    if (ok !== false && live()) { cur.spells[id] = (cur.spells[id] || 0) + 1; const area = AREA.has(id);
+      if (area) { cur.area++; cur.areaSp[id] = (cur.areaSp[id] || 0) + 1; for (const g of groups.values()) if (g.scatter && g.state !== 'engage' && g.state !== 'done' && dist(g.ax, g.ay, x, y) < 320) { g.scatterT = 3; g.slots = null; if (!g.scattered) { g.scattered = 1; tactic(g, 'scatter', `${nm(g)}: "Spread out!"`); } } } }
+    return ok; };
+  old.update = update;
+  update = function (dt) { old.update(dt); if (!live()) return; for (const g of groups.values()) groupTick(g, dt);
+    for (const [id, g] of groups) if (g.state === 'done' && (!g.cmd || !g.cmd.alive) && !g.members.length && g.wave < G.wave - 1) groups.delete(id);
+    const el = document.getElementById('cmdBark'); if (el && el._t > 0) { el._t -= dt / Math.max(1, G.speed || 1); if (el._t <= 0) el.style.opacity = 0; } };
+  old.newGame = newGame;
+  newGame = function () { groups.clear(); API.log.length = 0; const r = old.newGame.apply(this, arguments); resetCur(); updateIntel(); return r; };
+  old.loadGameData = loadGameData;
+  loadGameData = function (d) { groups.clear(); const r = old.loadGameData.apply(this, arguments); for (const z of zombies) { if (z.cg) z.cg = 0; if (z.cmdG) z.cmdG = 0; unbuff(z); } resetCur(); updateIntel(); return r; };
+  // ---------------- drawing ----------------
+  old.overlay = v5DrawWorldOverlay;
+  v5DrawWorldOverlay = function (t) { old.overlay(t); try { drawGroups(t); } catch (e) {} };
+  function drawGroups(t) {
+    for (const g of groups.values()) { const c = g.cmd; if (!c || !c.alive || g.state === 'done' || g.state === 'broken') continue;
+      if (!c.vis && !g.members.some(z => z.vis)) continue; // no outlines through the fog
+      const showForm = g.state !== 'engage';
+      if (showForm && g.members.length) { let mnF = 1e9, mxF = -1e9, mnL = 1e9, mxL = -1e9; const nx = -g.hy, ny = g.hx;
+        for (const z of g.members) { const sp = slotPos(g, z); if (sp && Math.abs(z.x - sp[0]) + Math.abs(z.y - sp[1]) > 150) continue; const dx = z.x - g.ax, dy = z.y - g.ay; const f = dx * g.hx + dy * g.hy, l = dx * nx + dy * ny; if (f < mnF) mnF = f; if (f > mxF) mxF = f; if (l < mnL) mnL = l; if (l > mxL) mxL = l; }
+        if (mnF > mxF) { mnF = mxF = mnL = mxL = 0; } mnF = Math.min(mnF, 0) - 18; mxF = Math.max(mxF, 0) + 18; mnL -= 18; mxL += 18; const P = (f, l) => [g.ax + g.hx * f + nx * l, g.ay + g.hy * f + ny * l];
+        const col = g.role === 'feint' ? '255,190,90' : g.state === 'retreat' ? '160,200,255' : '255,90,70';
+        ctx.save(); ctx.strokeStyle = `rgba(${col},${.34 + .08 * Math.sin(t * 3)})`; ctx.lineWidth = 2.5; ctx.setLineDash([10, 8]); ctx.beginPath();
+        if (g.form === 'wedge') { const a = P(mxF + 10, (mnL + mxL) / 2), b = P(mnF, mnL), d = P(mnF, mxL); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(d[0], d[1]); ctx.closePath(); }
+        else { const a = P(mxF, mnL), b = P(mxF, mxL), d = P(mnF, mxL), e = P(mnF, mnL); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(d[0], d[1]); ctx.lineTo(e[0], e[1]); ctx.closePath(); }
+        ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = `rgba(${col},.06)`; ctx.fill();
+        // facing chevron at the front
+        const m = P(mxF + 16, (mnL + mxL) / 2), l1 = P(mxF + 2, (mnL + mxL) / 2 - 14), l2 = P(mxF + 2, (mnL + mxL) / 2 + 14);
+        ctx.strokeStyle = `rgba(${col},.38)`; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(l1[0], l1[1]); ctx.lineTo(m[0], m[1]); ctx.lineTo(l2[0], l2[1]); ctx.stroke();
+        if (g.state === 'march' && g.route && g.ri < g.route.length) { ctx.strokeStyle = `rgba(${col},.12)`; ctx.lineWidth = 2; ctx.setLineDash([4, 10]); ctx.beginPath(); ctx.moveTo(c.x, c.y);
+          for (let i = g.ri; i < Math.min(g.route.length, g.ri + 6); i++) ctx.lineTo(g.route[i].x, g.route[i].y); ctx.stroke(); ctx.setLineDash([]); }
+        ctx.restore(); }
+      // commander banner + bark
+      ctx.save(); const y0 = c.y - c.r - 30; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(0,0,0,.55)'; const lbl = '⚑ ' + g.title; const w = ctx.measureText(lbl).width + 10; ctx.fillRect(c.x - w / 2, y0 - 11, w, 15);
+      ctx.fillStyle = g.role === 'feint' ? '#ffc070' : '#ff8a6a'; ctx.fillText(lbl, c.x, y0);
+      if (g.barkT > 0 && g.barkTxt) { ctx.globalAlpha = Math.min(1, g.barkT); ctx.font = 'bold 12px sans-serif'; const bw = ctx.measureText(g.barkTxt).width + 14; ctx.fillStyle = 'rgba(20,10,8,.8)'; ctx.fillRect(c.x - bw / 2, y0 - 34, bw, 18); ctx.fillStyle = '#ffd9a0'; ctx.fillText(g.barkTxt, c.x, y0 - 21); }
+      ctx.restore(); }
+  }
+  // ---------------- HUD: bark strip + intel line ----------------
+  function ensureUI() {
+    if (document.getElementById('cmdIntel')) return;
+    const st = document.createElement('style');
+    st.textContent = '#cmdBark{position:fixed;left:50%;top:132px;transform:translateX(-50%);font:bold 15px Georgia,serif;letter-spacing:.03em;text-shadow:0 2px 4px #000,0 0 10px rgba(0,0,0,.8);pointer-events:none;opacity:0;transition:opacity .35s;z-index:30;white-space:nowrap}' +
+      '#cmdIntel{position:fixed;right:8px;top:64px;max-width:540px;text-align:right;font:11px/1.35 sans-serif;color:#e8c9a0;background:rgba(14,8,10,.62);border:1px solid rgba(255,120,80,.25);border-radius:4px;padding:3px 7px;pointer-events:none;z-index:20;display:none}' +
+      '#cmdIntel b{color:#ff9a6a}';
+    document.head.appendChild(st);
+    const b = document.createElement('div'); b.id = 'cmdBark'; document.body.appendChild(b);
+    const i = document.createElement('div'); i.id = 'cmdIntel'; document.body.appendChild(i);
+  }
+  function intelLines() { const A = G.cmdAdapt; return A && A.active ? A.active.map(a => a.txt) : []; }
+  API.intelLines = intelLines;
+  function updateIntel() { ensureUI(); const el = document.getElementById('cmdIntel'); if (!el) return; const L = intelLines();
+    if (!live() || G.wave < START || !L.length) { el.style.display = G.wave >= START && live() ? 'block' : 'none'; el.innerHTML = '<b>⚔ Enemy intel:</b> the commanders are still reading your defence'; if (L.length === 0 && !(G.wave >= START && live())) el.style.display = 'none'; return; }
+    el.style.display = 'block'; el.innerHTML = '<b>⚔ Enemy intel — adapted to you:</b> ' + L.join(' · '); }
+  API.updateIntel = updateIntel; API.shapePlan = shapePlan; API.profile = profile; API.chooseAdaptations = chooseAdaptations; API.readDefence = readDefence; API.finishWaveStats = finishWaveStats; API.cur = cur; API.buildSlots = buildSlots; API.slotPos = slotPos; API.decide = decide;
+  API.active = true;
+  try { ensureUI(); Object.assign(window.__game, { CMD_AI: API }); } catch (e) {}
+})();
