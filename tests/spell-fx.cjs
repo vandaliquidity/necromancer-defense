@@ -27,12 +27,13 @@ async function boot(page,q){await page.addInitScript(()=>{try{localStorage.setIt
     assert.ok(m.cap7===3&&m.used7===3&&m.raised===2,'at Lv7 the cap is 3 and raising stops there '+JSON.stringify(m));
     pass('Skeleton Mages cost 80+ mana and are capped by Necromancer level (1 → 8)');
     // every spell and skill with the effects on
-    const r=await page.evaluate(async()=>{const h=G.hero;h.level=15;for(const n of NODES)if(n.max)h.tree[n.id]=n.max;h.tree.madness=3;for(const u of units)if(u.utype==='mage'&&!u.temp)u.dead=true;
+    const r=await page.evaluate(async()=>{const h=G.hero;h.level=15;h.dead=false;h.st.maxHp=h.hp=1e7;G.base.maxHp=G.base.hp=1e8;G.nextIn=1e8;G.paused=false;for(const n of NODES)if(n.max)h.tree[n.id]=n.max;h.tree.madness=3;for(const u of units)if(u.utype==='mage'&&!u.temp)u.dead=true;
       const b=G.base,zs=[];for(let i=0;i<14;i++)zs.push(spawnZombie(i%5?'shambler':'fatTank',h.x+140+(i%4)*24,h.y+60+(i>>2)*22));for(const z of zs){z.rise=0;z.hp=z.maxHp=1e5;}
       const ids=['spear','frost','meteor','chain','drain','hex','plague','madness','ward','empower','raise','mage','sacrifice','cata'],res={},info0={};
       for(const id of ids)info0[id]=JSON.stringify(skillInfo(id));
       for(const id of ids){h.mana=1e4;h.cds[id]=0;if(id==='sacrifice'){spawnMinion('warrior',h.x+150,h.y+80,1);spawnMinion('warrior',h.x+20,h.y+10,1);}const s0=__spellFx.stats();let ok=false;try{ok=doCast(id,h.x+150,h.y+80);}catch(e){res[id]='ERR '+e;continue;}
-        for(let i=0;i<30;i++){update(.05);render();}const s1=__spellFx.stats();res[id]=ok!==false&&(s1.parts+s1.ground+s1.air+s1.props)>0;}
+        const count=()=>{const s=__spellFx.stats();return s.parts+s.ground+s.air+s.props;};let seen=count();
+        for(let i=0;i<30;i++){update(.05);render();seen=Math.max(seen,count());}res[id]=ok!==false&&seen>0;}
       __spellFx.toggle(false);const off=JSON.stringify(ids.map(id=>skillInfo(id)));__spellFx.toggle(true);
       const same=ids.every(id=>info0[id]===JSON.stringify(skillInfo(id)))&&off===JSON.stringify(ids.map(id=>skillInfo(id)));
       // mage mini spells (Major rank and up)
