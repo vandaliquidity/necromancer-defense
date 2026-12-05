@@ -1020,7 +1020,7 @@ function updateWaves(dt){
   let alive=0;for(const z of zombies)if(z.alive)alive++;
   for(const e of G.emitters){e.age+=dt;if(alive<ZCAP)e.t+=dt;const S=e.plan.spawns;while(e.i<S.length&&S[e.i].t<=e.t&&alive<ZCAP){const s=S[e.i++];
       if(s.sector==='GRAVE'){cracks.push({x:s.x*T+rand(-10,10),y:s.y*T+rand(-10,10),t:s.rise.delay,dur:s.rise.delay,s});}
-      else{const pp=pullSpawn(clamp(s.x,.3,MW-.3)*T,clamp(s.y,.3,MH-.3)*T);const z=spawnZombie(s.type,pp.x,pp.y,s.hpMul,s.spdMul);if(s.late)applyLate(z,s);alive++;if(s.boss){sfx('bossHorn');banner(`${z.def.name} approaches from the ${s.sector}!`,'#ff4a3a');G.bossWarn={sector:s.sector,t:8};}}}
+      else{const pp=pullSpawn(clamp(s.x,.3,MW-.3)*T,clamp(s.y,.3,MH-.3)*T);const z=spawnZombie(s.type,pp.x,pp.y,s.hpMul,s.spdMul);if(s.late)applyLate(z,s);if(s.tacticsProfile)window.__game.officerTactics?.applyProfile(z,s.tacticsProfile);alive++;if(s.boss){sfx('bossHorn');banner(`${z.def.name} approaches from the ${s.sector}!`,'#ff4a3a');G.bossWarn={sector:s.sector,t:8};}}}
     e.done=e.i>=S.length;}
   G.emitters=G.emitters.filter(e=>!e.done);
   if(!G.emitters.length&&!G.counting&&G.wave>0&&(ACT2||G.wave<14||alive<=Math.max(20,G.wave*1.5))){
@@ -1028,7 +1028,7 @@ function updateWaves(dt){
     else{G.counting=true;if(G.wave%5===0){G.nextIn=90;G.respite=true;banner(`RESPITE<small>90 seconds to build, shop, research and hunt lairs — or skip for bonus gold</small>`,'#9fe36d',4);sfx('levelup');}else G.nextIn=G.wave<3?28:22;
       setTimeout(()=>{try{if(G.mode==='play')saveGame('auto','Autosave');}catch(e){console.warn(e);}},0);}}
   for(const c of cracks){c.t-=dt;if(Math.random()<.4)part(c.x+rand(-10,10),c.y+rand(-6,6),rand(-15,15),-rand(10,30),.5,'rgba(90,70,45,1)',2);
-    if(c.t<=0){const z=spawnZombie(c.s.type,c.x,c.y,c.s.hpMul,c.s.spdMul);z.rise=.7;burst(c.x,c.y,14,'rgba(90,70,45,1)',70,.7,3);c.done=true;}}
+    if(c.t<=0){const z=spawnZombie(c.s.type,c.x,c.y,c.s.hpMul,c.s.spdMul);if(c.s.tacticsProfile)window.__game.officerTactics?.applyProfile(z,c.s.tacticsProfile);z.rise=.7;burst(c.x,c.y,14,'rgba(90,70,45,1)',70,.7,3);c.done=true;}}
   cracks=cracks.filter(c=>!c.done);}
 // ================= UNIT AI =================
 function effRange(u){return(u.utype==='hero'?u.st.range:u.range)*(onHigh(u.x,u.y)?1.25:1);}
@@ -1078,7 +1078,7 @@ function updateUnit(u,dt){
       if(t){u.cur=t;uAttack(u,t,dt);return;}
       const mins=units.filter(m=>m.utype!=='hero');const k=mins.indexOf(u),n=mins.length;const ang=h.face+Math.PI+(k-(n-1)/2)*.45,rad=42+Math.floor(k/7)*26+(u.r>14?20:0);
       const sx=h.x+Math.cos(ang)*rad,sy=h.y+Math.sin(ang)*rad;if(dist(u.x,u.y,sx,sy)>18)uMove(u,sx,sy,dt);else{u.vx=u.vy=0;u.face=h.face;}return;}
-    case'guard':{const t=acquire(u,acq);if(t&&dist(t.x,t.y,o.x,o.y)<260){uAttack(u,t,dt);return;}if(dist(u.x,u.y,o.x,o.y)>14)uMove(u,o.x,o.y,dt);else u.vx=u.vy=0;return;}
+    case'guard':{const t=acquire(u,acq);if(t&&dist(t.x,t.y,o.x,o.y)<(o.leash||260)){uAttack(u,t,dt);return;}if(dist(u.x,u.y,o.x,o.y)>14)uMove(u,o.x,o.y,dt);else u.vx=u.vy=0;return;}
     default:{const t=acquire(u,acq);if(t){if(dist(t.x,t.y,u.x,u.y)-t.r<=effRange(u)+u.r)uAttack(u,t,dt);else if(isH&&dist(t.x,t.y,u.x,u.y)<acq+40)uAttack(u,t,dt);}else u.vx=u.vy=0;}}}
 function aoeZ(x,y,r,dmg,u,stun){let n=0;hashQuery(zh,x,y,r+30,z=>{if(z.alive&&!z.hidden&&z.rise<=0&&dist(x,y,z.x,z.y)-z.r<r){hurtZ(z,dmg,'minion',false,u);if(stun&&!z.boss)z.stunT=Math.max(z.stunT||0,stun);n++;}});return n;}
 function spawnThrall(x,y,boss){const nt=units.filter(m=>m.utype==='thrall'&&!m.dead).length;if(nt>=14)return;const a=rand(6.28);const t=spawnMinion('thrall',x+Math.cos(a)*30,y+Math.sin(a)*30,1);const k=1+.08*G.wave;t.maxHp*=k;t.hp=t.maxHp;t.dmg*=k;t.life=22;t.rise=.5;t.order={type:'follow'};if(boss&&boss.order)t.order={...boss.order};return t;}
@@ -1685,7 +1685,7 @@ const HELP=`<div style="text-align:center;color:#ffd76a;font-size:13px;margin:-4
 <li><b>Doctrine &amp; Research:</b> Bone Architect (towers, +6 power), Lord of the Dead (hero &amp; army) or Dark Commander (hybrid). Kills yield 👻 souls for the Research tree (<kbd>N</kbd>).</li>
 <li><b>Respite:</b> after every 5th wave you get a 90-second break — build, shop, research, hunt lairs, claim wells, or Skip for bonus gold.</li>
 <li><b>Save / Load:</b> ☰ menu (3 named slots + quick + autosave each break, Export/Import .json). <kbd>F5</kbd> quick save · <kbd>F9</kbd> quick load. (v4 saves are not compatible.)</li>
-<li><b>Army:</b> minion cap 8 + 1 per hero level (max 20, +4 with Legion Lord). Minions rank up from <b>3SG</b> to <b>COL</b> and learn skills at SSG, 3WO and 2LT; <b>MAJ</b> mages add mini Frost Nova, Bone Lightning, Plague Cloud and Madness. Bosses (wave 15+) can be revived — portraits at the left.</li>
+<li><b>Army:</b> minion cap 8 + 1 per hero level (max 20, +4 with Legion Lord). Minions rank up from <b>3SG</b> to <b>COL</b> and learn skills at SSG, 3WO and 2LT; At <b>2LT</b>, choose an officer specialisation through <b>Officers</b>; <b>COL</b> unlocks advanced training. Bosses (wave 15+) can be revived — portraits at the left.</li>
 <li><b>Inventory:</b> 8 gear slots plus potion slots: <kbd>Z</kbd> health potion · <kbd>X</kbd> mana potion. Drag to swap, drag onto map to drop, right-click to sell.</li>
 <li><b>Hidden elite bosses</b> lurk in fogged lairs — kill them for loot chests; rich soul wells sit near lairs.</li>
 <li>Camera: <kbd>Arrows</kbd>, screen-edge scroll, middle-drag, minimap click, mouse wheel zoom. <kbd>P</kbd> pause, speed 1x/2x/3x. Sound: 🔊 button / sliders top-right. Survive <b>30 waves</b> — the final boss awaits.</li></ul>`;
@@ -3712,7 +3712,7 @@ const TUTDOC=[
   <li><b>Zombie Thralls</b> — rise from undead slain by Grave Cataclysm: free, temporary chaff.</li>
   <li><b>Bone Revenants</b> — at the minion cap Raise becomes <b>Reinforce</b>: heals your army + a 14s Revenant.</li>
   <li><b>Mercenaries</b> — Mercenary Camp (wave 10): Death Knight, Banshee, Wight Captain, Lich Acolyte, Bone Dragon. Hired with gold and <b>outside</b> the minion cap.</li></ul>
-  <p><b>Cap &amp; upkeep:</b> there is no gold upkeep — the limit is the <b>minion cap</b>: 8 + 1 per hero level (max 20; +2/+3 from research, +4 from Legion Lord). <b>Ranks:</b> minions gain XP from kills and rank up (3SG → COL), learning skills at SSG, 3WO and 2LT — and Skeleton Mages at <b>MAJ</b> learn <b>Arcane Mastery</b>: mini Frost Nova (freeze), Bone Lightning, Plague Cloud and Madness on 2-4 undead, stronger at LTC and COL. Train them faster in the <b>Drill Yard</b> (select the Necropolis, pay gold).</p>
+  <p><b>Cap &amp; upkeep:</b> there is no gold upkeep — the limit is the <b>minion cap</b>: 8 + 1 per hero level (max 20; +2/+3 from research, +4 from Legion Lord). <b>Ranks:</b> minions gain XP from kills and rank up (3SG → COL), learning skills at SSG, 3WO and 2LT — choose warrior or mage specialisations through <b>Officers</b> at <b>2LT</b>, then advanced training at <b>COL</b>. Train them faster in the <b>Drill Yard</b> (select the Necropolis, pay gold).</p>
   <p><b>Madness</b> (Minion branch) is not a minion: maddened undead fight their own horde on their own — you can't command them.</p>`},
  {id:'skills',ic:'📜',t:'Skills & Research',h:`
   <p><b>Skill tree</b> (${K55('K')}): 1 point per level across three branches. Tiers unlock with hero level and points spent in the branch; bind actives to ${K55('1')}-${K55('4')}. <b>Max rank adds +30% damage</b>; tier-5 capstones change how you play. Respec for gold.</p>
@@ -3760,7 +3760,7 @@ const ST55=[
  {ch:1,doc:'hero',info:1,t:'His attacks & stats',b:`He auto-attacks with staff bolts at <b>short range</b> — the undead (and hounds) will come for him, so fight near towers. HP, mana and XP are on the left. If he falls he respawns at the Necropolis. ${K55('A')}+click attack-move · ${K55('H')} hold · ${K55('S')} stop.`,el:()=>$('heroP')},
  {ch:1,doc:'hero',t:'Raise your first minion',b:`Press ${K55('1')} to cast <b>Raise Skeleton</b>: a warrior climbs out of the ground. Spells cost <b>mana</b> (blue bar) and have a <b>cooldown</b> (the dial on the button).`,start:oS('Cast a spell').start,done:oS('Cast a spell').done,el:()=>sbDom[0]&&sbDom[0].sk,world:()=>G.hero&&{x:G.hero.x,y:G.hero.y,r:40,txt:'Press 1'}},
  {ch:2,doc:'horde',t:'Command your horde',b:`Press ${K55('M')} (or drag a box) to select your minions, then <b>right-click</b> to send them. ${K55('F')} = follow the Necromancer, ${K55('G')} = back to the hero.`,done:()=>minSel55(),world:()=>{const u=units.find(u=>!u.dead&&u.utype!=='hero');return u&&{x:u.x,y:u.y,r:30,txt:'Press M to select'};}},
- {ch:2,doc:'horde',info:1,t:'Your army of the dead',b:`<b>Warriors</b> (Raise) hold the line · <b>Mages</b> (Raise Mage) shoot from behind · <b>revived bosses</b> (ultimate 5) are your heavy hitters and hold a spot with shockwaves and roars · <b>MAJ</b> mages cast mini crowd-control spells · <b>thralls</b> rise from Cataclysm kills · <b>mercenaries</b> are hired at the camp (wave 10). No upkeep — the limit is the <b>minion cap</b>: 8 + 1 per level. Minions rank up from kills.`},
+ {ch:2,doc:'horde',info:1,t:'Your army of the dead',b:`<b>Warriors</b> (Raise) hold the line · <b>Mages</b> (Raise Mage) shoot from behind · <b>revived bosses</b> (ultimate 5) are your heavy hitters and hold a spot with shockwaves and roars · officer mages specialise in frost or hexes · <b>thralls</b> rise from Cataclysm kills · <b>mercenaries</b> are hired at the camp (wave 10). No upkeep — the limit is the <b>minion cap</b>: 8 + 1 per level. Minions rank up from kills.`},
  {ch:3,doc:'hero',info:1,t:'Spells & elements',b:`Keys ${K55('1')}-${K55('4')} hold the spells you learn: <span style="color:#7fd0ff">Bone Spear</span>, <span style="color:#a8e6ff">Frost Nova</span>, <span style="color:#ff9a40">Soulfire Comet</span>, <span style="color:#c8d8ff">Bone Lightning</span>, <span style="color:#d9a6ff">Hex</span>, <span style="color:#9fe36d">Plague</span>, <span style="color:#ff5a8a">Madness</span> (undead turn on their own horde)… Ultimates: ${K55('5')} Revive Boss (Lv 5), ${K55('6')} Grave Cataclysm (Lv 6), ${K55('7')} Shrine Step.`,el:()=>$('skills')},
  {ch:3,doc:'skills',t:'Open your skill tree',b:`Press ${K55('K')} (or <b>Skills</b>). You get <b>1 point per level</b>: click a skill to learn it, then pick a key 1-4. Max rank adds +30% damage; tier-5 capstones are game-changers. Close with ✕.`,done:()=>treeOpen(),el:()=>$('treeBtn')},
  {ch:4,doc:'def',t:'Build a tower',b:`Press ${K55('W')} and place a <b>Bone Spike Tower</b> next to the Necropolis. <span style="color:#9fe36d">Green</span> ghost = OK; <span style="color:#ff6a5a">red</span> says why not.`,start:oS('Build a tower').start,done:oS('Build a tower').done,el:oS('Build a tower').el,world:oS('Build a tower').world},
@@ -4127,4 +4127,4 @@ findPath=function(sx,sy,gx,gy){const s=tileAt(sx,sy),g=tileAt(clamp(gx,1,WPX-1),
   return out;};
 if(typeof __game!=='undefined'){__game.findPath562=_findPath562;}
 </script>
-<script src="wall-ramps.js"></script><script src="siege-campaign.js"></script><script src="engine-art.js"></script></body></html>
+<script src="wall-ramps.js"></script><script src="siege-campaign.js"></script><script src="engine-art.js"></script><script src="officer-tactics.js"></script></body></html>

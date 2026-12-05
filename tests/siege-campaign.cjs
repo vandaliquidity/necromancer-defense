@@ -58,8 +58,8 @@ const root = path.resolve(__dirname, '..');
       check(api.heal(commander,true)&&commander.generalMana===65,'Lesser Mend uses the general’s own mana');
       giveMinionXP(commander,1e12);check(commander.rank===20&&RANKS[20][1]==='General of the Army','Veterans can reach five-star general');
       G.souls=1000;commander.raiseClock=0;
-      tick(260);
-      check(units.filter(u=>u.commander===commander).length===20,'A general raises a maximum of twenty soldiers');
+      for(let t=0;t<80;t+=.05){G.time+=.05;updateUnit(commander,.05);}
+      check(units.filter(u=>u.commander===commander).length===api.LIMITS.detachment,'A general raises a maximum of six soldiers');
       check(units.filter(u=>u.commander===commander).every(u=>u.unranked&&u.rank===undefined),'General-raised troops never acquire ranks');
       const barracks=buildings.find(b=>b.type==='barracks');
       G.gold=1000;G.souls=100;api.queue(barracks,'warrior');

@@ -23,15 +23,15 @@ const root=path.resolve(__dirname,'..');
       const api=window.__game.siege;G.gold=100000;G.souls=100000;units=[G.hero];
       function place(u,k){u.x=(108+k%15)*T;u.y=(58+Math.floor(k/15))*T;u.rise=0;u.hp=u.maxHp||u.st.maxHp;return u;}
       const generals=[];
-      for(let i=0;i<32;i++){
+      for(let i=0;i<8;i++){
         const u=place(spawnMinion(i%3===0?'mage':'warrior',0,0),i);
-        u.rank=i<6?16:13;u.maxHp*=8;u.hp=u.maxHp;
-        if(i<6){generals.push(u);u.command={type:'siege',x:124*T,y:64*T};u.raiseClock=999;}
+        u.rank=i<4?16:13;u.maxHp*=8;u.hp=u.maxHp;
+        if(i<4){generals.push(u);u.command={type:'siege',x:124*T,y:64*T};u.raiseClock=999;}
         else u.order={type:'amove',x:125*T,y:64*T};
       }
-      for(let i=0;i<4;i++){const u=place(spawnMinion('rboss',0,0),32+i);u.bname='Veteran Boss';u.maxHp=10000;u.hp=u.maxHp;u.order={type:'amove',x:125*T,y:64*T};}
-      for(let i=0;i<120;i++){const u=api.spawnRecruit(i%3===0?'mage':'warrior',0,0,'general',generals[Math.floor(i/20)]);place(u,36+i);u.maxHp*=5;u.hp=u.maxHp;u.order={type:'amove',x:125*T,y:64*T};}
-      for(let i=0;i<60;i++){const u=api.spawnRecruit(i%3===0?'mage':'warrior',0,0,'barracks');place(u,156+i);u.maxHp*=5;u.hp=u.maxHp;u.order={type:'amove',x:125*T,y:64*T};}
+      for(let i=0;i<3;i++){const u=place(spawnMinion('rboss',0,0),8+i);u.bname='Veteran Boss';u.maxHp=10000;u.hp=u.maxHp;u.order={type:'amove',x:125*T,y:64*T};}
+      for(let i=0;i<24;i++){const u=api.spawnRecruit(i%3===0?'mage':'warrior',0,0,'general',generals[Math.floor(i/6)]);place(u,11+i);u.maxHp*=5;u.hp=u.maxHp;u.order={type:'amove',x:125*T,y:64*T};}
+      for(let i=0;i<9;i++){const u=api.spawnRecruit(i%3===0?'mage':'warrior',0,0,'barracks');place(u,35+i);u.maxHp*=5;u.hp=u.maxHp;u.order={type:'amove',x:125*T,y:64*T};}
       for(let i=0;i<4;i++){const u=api.spawnEngine(i<2?'siegeTower':'assaultTank',(117+i)*T,(64+i)*T);u.rise=0;u.order={type:'attack',target:G.siege.gate};api.loadPassengers(u);}
       const slots=[];for(let y=54;y<77;y++)for(let x=126;x<145;x++)if(!bAt[I(x,y)])slots.push({x:(x+.5)*T,y:(y+.5)*T});
       zombies=zombies.filter(z=>z.siegeStructure||z.siegeGeneral);

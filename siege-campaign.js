@@ -4,7 +4,7 @@
 (() => {
   const VERSION = 1;
   const MAJOR = 13, FIRST_GENERAL = 16, LAST_GENERAL = 20;
-  const LIMITS = { army: 220, barracks: 60, machines: 4, enemies: 300, detachment: 20 };
+  const LIMITS = { army: 48, barracks: 16, machines: 4, enemies: 300, detachment: 6 };
   const WELL_SITES = [[33,65,1],[49,43,2],[52,85,2],[78,64,3],[96,34,3],[104,94,4],[113,45,4]];
   const LANDMARKS = [
     {tx:41,ty:58,name:'Fallen Convoy',kind:'convoy',guards:16},
@@ -96,12 +96,12 @@
   };
   function initialiseGeneral(u) {
     u.command ||= { type:'defend', x:u.x, y:u.y };
-    u.mageShare ??= 8; u.raiseClock ??= 12; u.commandClock ??= 0;
+    u.mageShare ??= 2;u.mageShare=Math.min(LIMITS.detachment,u.mageShare);u.raiseClock ??= 12; u.commandClock ??= 0;
     u.generalMana ??= 100; u.healClock ??= 0; u.siegeId ||= nextId++;
   }
 
   function armyRecord(u) {
-    const keys = ['maxHp','dmg','armor','r','atkCd','speed','range','rangedSplash','srcType','bname','snap','offMul','sl','rank','xp','mageShare','honours','gateBreaks','wellHolds'];
+    const keys = ['maxHp','dmg','armor','r','atkCd','speed','range','rangedSplash','srcType','bname','snap','offMul','sl','rank','xp','mageShare','honours','gateBreaks','wellHolds','specialisation','colonelTraining','officerName','tacticsId','pinned'];
     const out = {t:u.utype}; for (const k of keys) if (u[k] !== undefined) out[k] = jclean(u[k]);
     return out;
   }
@@ -135,7 +135,7 @@
     return true;
   }
 
-  TOWERS.barracks = {name:'Raising Barracks',key:';',cost:300,size:3,hp:[1500],armor:[5],up:[],desc:'Trains weaker, unranked skeletons and mages. Queues repeat on request. Uses gold and souls; 60 barracks troops maximum.'};
+  TOWERS.barracks = {name:'Raising Barracks',key:';',cost:300,size:3,hp:[1500],armor:[5],up:[],desc:'Trains weaker, unranked skeletons and mages. Queues repeat on request. Uses gold and souls; 16 barracks troops maximum.'};
   TOWERS.workshop = {name:'Ossuary Workshop',key:"'",cost:500,size:3,hp:[1900],armor:[6],up:[],desc:'Builds mage siege towers and skeleton assault tanks. Four siege machines maximum.'};
   const ENGINE = {
     siegeTower: {name:'Ossuary Siege Tower',hp:2600,dmg:80,range:350,cd:2.6,spd:48,r:26,armor:12,cost:0,proj:'mbolt',gold:650,souls:18,time:22,capacity:6,passenger:'mage'},
@@ -186,7 +186,7 @@
     if(troopCount()>=LIMITS.army)return null;
     const u=spawnMinion(type,x,y,1);
     u.unranked=true; delete u.rank; u.xp=0; u.source=source; u.commander=commander;
-    u.maxHp*=source==='barracks'?.52:.65; u.hp=u.maxHp; u.dmg*=source==='barracks'?.52:.65;
+    u.maxHp*=source==='barracks'?.9:1.05; u.hp=u.maxHp; u.dmg*=source==='barracks'?.85:1;
     u.order={type:'guard',x,y}; u.rise=.5;
     return u;
   }
@@ -398,6 +398,7 @@
     if(z.campGuard)return;z.campGuard=true;z.encampmentId=c.id;
     z.maxHp*=1.45+c.tier*.12;z.hp*=1.45+c.tier*.12;
     z.dmg*=1.15+c.tier*.05;z.armor+=c.tier*2;
+    window.__game.officerTactics?.applyProfile(z,c.tacticsProfile||'balanced');
   }
   function initialiseEncampments(){
     const s=G.siege;if(s.encampmentVersion||s.won)return;
@@ -414,6 +415,7 @@
       if(cleared)continue;
       for(const z of existing)strengthenCampGuard(z,c);
       for(let k=existing.length;k<c.total;k++)c.pending.push({type:k%4===0?'spitter':k%3===0?'fatTank':mission().mix[k%mission().mix.length]});
+      window.__game.officerTactics?.prepareCamp(c);
       const tx=Math.floor(c.x/T),ty=Math.floor(c.y/T);
       for(const [kind,dx,dy]of [['outpost',3,-3],['palisade',-4,-4],['palisade',2,4]]){
         const d=STRUCTURES[kind];let free=true;
@@ -816,7 +818,13 @@
       let destination=point(o.x,o.y);u.withdrawing=false;
       if(u.hp<u.maxHp*.3){destination=G.base?freePoint(G.base.x,G.base.y+140)||destination:destination;u.withdrawing=true;}
       else if(threat&&dist(u.x,u.y,threat.x,threat.y)<155){const d=dist(u.x,u.y,threat.x,threat.y)||1;destination=point(u.x+(u.x-threat.x)/d*150,u.y+(u.y-threat.y)/d*150);u.withdrawing=true;}
-      else if(o.type==='siege'||o.type==='assault'){
+      else if(o.type==='siege'){
+        const engines=units.filter(v=>!v.dead&&v.engine&&dist(v.x,v.y,o.x,o.y)<700);
+        const engine=engines.sort((a,b)=>dist2(a.x,a.y,u.x,u.y)-dist2(b.x,b.y,u.x,u.y))[0];
+        if(engine){const dx=engine.x-o.x,dy=engine.y-o.y,d=Math.hypot(dx,dy)||1;destination=point(engine.x+dx/d*85,engine.y+dy/d*85);}
+        else destination=point(o.x,o.y);
+      }
+      else if(o.type==='assault'){
         const target=o.target?.alive?o.target:nearestSiegeTarget(o.x,o.y,600);
         if(target){const dx=u.x-target.x,dy=u.y-target.y,d=Math.hypot(dx,dy)||1;destination=freePoint(target.x+dx/d*(target.r+240),target.y+dy/d*(target.r+240))||destination;}
       }
@@ -827,17 +835,20 @@
       u.commandDestination=destination;
       const soldiers=squad(u).filter(v=>!v.host);
       soldiers.forEach((v,k)=>{
-        if(o.type==='assault'||o.type==='siege'){
+        if(o.type==='assault'){
           const target=o.target?.alive?o.target:nearestSiegeTarget(o.x,o.y,650);
           if(target)v.order={type:'attack',target,prev:{type:'guard',x:o.x,y:o.y}};
           else v.order={type:'amove',x:o.x,y:o.y};
+        }else if(o.type==='siege'){
+          const a=k/Math.max(1,soldiers.length)*Math.PI*2,p=freePoint(destination.x+Math.cos(a)*100,destination.y+Math.sin(a)*100,k)||destination;
+          v.order={type:'guard',x:p.x,y:p.y,leash:150};
         }else if(o.type==='garrison'&&u.garrison?.type==='wall'){
           const walls=buildings.filter(b=>b.alive&&b.type==='wall'&&dist(b.x,b.y,u.garrison.x,u.garrison.y)<180);
           const wall=walls[k%Math.max(1,walls.length)]||u.garrison;
           v.order={type:'garrison',x:wall.x,y:wall.y};
         }else{
           const angle=k/Math.max(1,soldiers.length)*Math.PI*2,p=freePoint(o.x+Math.cos(angle)*90,o.y+Math.sin(angle)*90,k);
-          v.order={type:'guard',x:p?.x||o.x,y:p?.y||o.y};
+          v.order={type:'guard',x:p?.x||o.x,y:p?.y||o.y,leash:180};
         }
       });
     }
@@ -895,7 +906,7 @@
     const d=target.siegeStructure?rectDist(u.x,u.y,target):dist(u.x,u.y,target.x,target.y)-target.r;
     if(d>u.range){if(o.type==='attack'){const p=target.siegeStructure?approach(target,u,100):target;uMove(u,p.x,p.y,dt);}return;}
     u.face=Math.atan2(target.y-u.y,target.x-u.x);
-    if(u.cd<=0&&G.souls>=1){G.souls--;u.cd=u.atkCd;u.shotFlash=.18;const muzzle=window.__game.engineArt?.muzzle(u)||{x:u.x,y:u.y-25};projs.push({kind:'mbolt',x:muzzle.x,y:muzzle.y,target,spd:320,dmg:u.dmg*(target.siegeStructure?2.5:1),src:'minion',by:u,splash:0});sfx('catapult',u.x,u.y,.4);}
+    if(u.cd<=0&&G.souls>=1){G.souls--;u.cd=u.atkCd*(u.ammunition?1.15:1);u.shotFlash=.18;const muzzle=window.__game.engineArt?.muzzle(u)||{x:u.x,y:u.y-25};projs.push({kind:'mbolt',x:muzzle.x,y:muzzle.y,target,spd:320,dmg:u.dmg*(target.siegeStructure?2.5:1)*(u.ammunition==='focused'?1.3:u.ammunition==='explosive'?.8:1),src:'minion',by:u,splash:u.ammunition==='explosive'?75:0});sfx('catapult',u.x,u.y,.4);}
   }
   old.updateUnit=updateUnit;
   updateUnit=function(u,dt) {
@@ -971,10 +982,10 @@
         else if(pressure>0){target=visibleThreats.find(u=>dist(u.x,u.y,s.gate.x,s.gate.y)<650);reason='Sortie: drive back the besiegers';}
       }
       if(target){
-        const n=m.style==='aggressive'?14:10;
+        const profile=window.__game.officerTactics?.sortieProfile(s);const n=Math.round((m.style==='aggressive'?14:10)*(profile?.scale||1));
         for(let k=0;k<n&&s.reserve>0;k++){
-          const p=fortressApproach(150,(k%6-2)*T),z=guard(m.style==='raider'?'hound':m.mix[k%m.mix.length],p.x,p.y,p.x,p.y,'raid');
-          if(z){z.raidTarget={x:target.x,y:target.y,tx:target.tx,ty:target.ty};s.reserve--;}
+          const p=fortressApproach(150,(k%6-2)*T),z=guard(profile&&k%4!==3?profile.type:m.style==='raider'?'hound':m.mix[k%m.mix.length],p.x,p.y,p.x,p.y,'raid');
+          if(z){if(profile)window.__game.officerTactics.applyProfile(z,profile.key);z.raidTarget={x:target.x,y:target.y,tx:target.tx,ty:target.ty};s.reserve--;}
         }
         s.lastAction=reason;s.sortie=m.style==='aggressive'?28:45;notify(`${m.name}: ${reason.toLowerCase()}`);
       }else{s.lastAction='Holding reserves; no exposed target observed';s.sortie=8;}
@@ -1334,9 +1345,10 @@
     ctx.save();ctx.font='bold 12px Georgia';ctx.textAlign='center';
     for(const c of G.siege.encampments||[])if(!c.cleared&&visAt(c.x,c.y)&&(G.build==='harvester'||dist(mouse.x,mouse.y,c.x,c.y)<100)){
       const guards=c.pending.length+zombies.filter(z=>z.alive&&z.encampmentId===c.id&&!z.siegeStructure).length;
-      ctx.fillStyle='#18121fe6';ctx.fillRect(c.x-115,c.y+65,230,35);ctx.fillStyle='#e9be91';
+      ctx.fillStyle='#18121fe6';ctx.fillRect(c.x-125,c.y+65,250,49);ctx.fillStyle='#e9be91';
       ctx.fillText(`Tier ${c.tier} · ${guards} guards + ${c.reserve} reserves`,c.x,c.y+80);
-      ctx.fillText('Destroy the outpost to stop reserves',c.x,c.y+94);
+      ctx.fillText(window.__game?.officerTactics?.aspects[c.tacticsProfile]?.name||'Mixed force',c.x,c.y+94);
+      ctx.fillText('Destroy the outpost to stop reserves',c.x,c.y+108);
     }ctx.restore();
   };
   redrawFog=function(){
@@ -1393,7 +1405,7 @@
     const productionBuilding=b&&['barracks','workshop'].includes(b.type)?b:null;
     const owned=G.wells.filter((w,i)=>buildings.some(b=>b.alive&&b.type==='harvester'&&b.wi===i&&w.amt>0)).length;
     let context='';
-    if(g){const n=squad(g).length;context=`<hr><b>${escape(g.bname||MINIONS[g.utype].name)} · ${escape(RANKS[g.rank][0])}</b><div>${n}/20 troops · ${Math.floor(g.generalMana||0)} command mana${g.withdrawing?' · Withdrawing':''}</div><div class="scrow">${['defend','siege','garrison','assault'].map(t=>`<button class="btn" data-command="${t}">${t}</button>`).join('')}</div><div class="scrow"><label>Mages <select id="scMix">${[0,4,8,12,16,20].map(n=>`<option value="${n}" ${g.mageShare===n?'selected':''}>${n} / 20</option>`).join('')}</select></label></div><small>Order: ${escape(g.command?.type||'defend')} · 12s per recruit; mage 30g + 5 souls, skeleton 20g + 3 souls.${g.rank>=17?' Lesser Mend: 35 mana.':''}</small>${g.honours?.length?`<div>${g.honours.map(escape).join(' · ')}</div>`:''}`;}
+    if(g){const n=squad(g).length;context=`<hr><b>${escape(g.bname||MINIONS[g.utype].name)} · ${escape(RANKS[g.rank][0])}</b><div>${n}/${LIMITS.detachment} troops · ${Math.floor(g.generalMana||0)} command mana${g.withdrawing?' · Withdrawing':''}</div><div class="scrow">${['defend','siege','garrison','assault'].map(t=>`<button class="btn" data-command="${t}">${t}</button>`).join('')}</div><div class="scrow"><label>Mages <select id="scMix">${[0,2,4,6].map(n=>`<option value="${n}" ${g.mageShare===n?'selected':''}>${n} / ${LIMITS.detachment}</option>`).join('')}</select></label></div><small>Order: ${escape(g.command?.type||'defend')} · 12s per recruit; mage 30g + 5 souls, skeleton 20g + 3 souls.${g.rank>=17?' Lesser Mend: 35 mana.':''}</small>${g.honours?.length?`<div>${g.honours.map(escape).join(' · ')}</div>`:''}`;}
     else if(engine){const d=ENGINE[engine.utype];context=`<hr><b>${d.name}</b><div>${engine.passengers.filter(u=>!u.dead).length}/${d.capacity} ${d.passenger==='mage'?'mages':'skeletons'} aboard · 1 soul per cannon shot</div><div class="scrow"><button class="btn" id="scLoad">Load nearby ${d.passenger==='mage'?'mages':'skeletons'}</button><button class="btn" id="scUnload">Unload</button></div><small>${d.passenger==='mage'?'Bring mages beside this tower, then load them into its six balconies.':'Bring skeleton warriors beside the tank to mount its eight fighting ledges.'}</small>`;}
     else if(productionBuilding){
       const types=b.type==='workshop'?['siegeTower','assaultTank']:['warrior','mage','shade','boneEngineer'];
@@ -1403,7 +1415,7 @@
       const level=s.engineLevel||0;
       context+=`<hr><b>Soulforge</b><div class="scrow"><button class="btn" id="scExchange">Bind 20 souls · ${exchangeCost()}g</button>${level<3?`<button class="btn" id="scCalibrate">Siege upgrade ${level+1} · ${[2500,4000,6500][level]}g + ${15+level*10} souls</button>`:'<span>Siege upgrades complete</span>'}</div><small>Each exchange costs 15% more. Each siege upgrade adds 15% base health and damage to current and future machines. Both investments persist between strongholds.</small>`;
     }
-    const body=`<button class="btn" id="scCompact">${panel.classList.contains('compact')?'+':'−'}</button><h3>${escape(m.title)}</h3><div id="scBody"><div class="muted">Stronghold ${s.mission+1}/${MISSIONS.length} · ${escape(m.name)}</div><div class="scstat">Wells ${owned}/${G.wells.length} · Barracks ${units.filter(u=>!u.dead&&u.source==='barracks').length}/${LIMITS.barracks} · Machines ${units.filter(u=>!u.dead&&u.engine).length}/${LIMITS.machines}</div><div class="scprogress"><i style="width:${s.heart?.alive?s.heart.hp/s.heart.maxHp*100:0}%"></i></div><div>Throne ${s.heart?.alive?Math.ceil(s.heart.hp):'destroyed'} · General ${s.general?.alive?'alive':'defeated'}</div><small>${escape(s.lastAction)}${s.battery?.alive?' · Soul ward active':''}</small><div class="scrow"><button class="btn" id="scRally">Set rally</button><button class="btn" id="scRegroup">Regroup [F]</button><button class="btn" id="scObjective">Stronghold</button>${s.won?'<button class="btn" id="scVictory">Siege complete</button>':''}</div>${context}<details style="margin-top:8px"><summary>Orders & resources</summary><p style="margin:5px 0">${escape(m.description)}</p><div>Harvesters yield gold and souls. Troops, cannon ammunition and training consume souls. Buildings cannot be captured. Enemy generals drop loot and cannot be revived.</div><div>Ctrl+F1–F9 saves a selection; F1–F9 recalls it. Ctrl+Shift+S/L quick saves/loads. [8] casts Mend.</div><div>Red minimap crosses mark blocked routes. Click a location after choosing a general order.</div></details></div>`;
+    const body=`<button class="btn" id="scCompact">${panel.classList.contains('compact')?'+':'−'}</button><h3>${escape(m.title)}</h3><div id="scBody"><div class="muted">Stronghold ${s.mission+1}/${MISSIONS.length} · ${escape(m.name)}</div><div class="scstat">Army ${troopCount()}/${LIMITS.army} · Wells ${owned}/${G.wells.length} · Barracks ${units.filter(u=>!u.dead&&u.source==='barracks').length}/${LIMITS.barracks} · Machines ${units.filter(u=>!u.dead&&u.engine).length}/${LIMITS.machines}</div><div class="scprogress"><i style="width:${s.heart?.alive?s.heart.hp/s.heart.maxHp*100:0}%"></i></div><div>Throne ${s.heart?.alive?Math.ceil(s.heart.hp):'destroyed'} · General ${s.general?.alive?'alive':'defeated'}</div><small>${escape(s.lastAction)}${s.battery?.alive?' · Soul ward active':''}</small><div class="scrow"><button class="btn" id="scRally">Set rally</button><button class="btn" id="scRegroup">Regroup [F]</button><button class="btn" id="scObjective">Stronghold</button>${s.won?'<button class="btn" id="scVictory">Siege complete</button>':''}</div>${context}<details style="margin-top:8px"><summary>Orders & resources</summary><p style="margin:5px 0">${escape(m.description)}</p><div>Harvesters yield gold and souls. Troops, cannon ammunition and training consume souls. Buildings cannot be captured. Enemy generals drop loot and cannot be revived.</div><div>Ctrl+F1–F9 saves a selection; F1–F9 recalls it. Ctrl+Shift+S/L quick saves/loads. [8] casts Mend.</div><div>Red minimap crosses mark blocked routes. Click a location after choosing a general order.</div></details></div>`;
     // Preserve focus while the player is choosing a composition; avoid replacing controls mid-click.
     if(!force&&(panel.contains(document.activeElement)&&document.activeElement.tagName==='SELECT'))return;
     if(panel._body===body)return;panel._body=body;panel.innerHTML=body;
@@ -1488,7 +1500,7 @@
       try{if(localStorage.getItem(CARRY_KEY)){const b=document.createElement('button');b.className='btn';b.id='siegeRestartCarry';b.textContent='Restart with Act I army';b.onclick=()=>showOverlay('intro');o.querySelector('.cta').appendChild(b);}}catch(e){}
     }
     if(kind==='help'||kind==='howto'){
-      o.innerHTML=`<div class="box panel" style="max-width:760px;text-align:left"><h1>ACT II <span>SIEGE ORDERS</span></h1><p><b>Objective:</b> defeat the defending general and destroy the throne. Surviving MAJ-and-above veterans, existing revived bosses and your hero march to the next stronghold.</p><p><b>Economy:</b> scout guarded wells, clear their defenders and build harvesters. Gold pays for buildings, training and engineer repairs; souls pay for troops and cannon fire. Enemy scouts can discover your harvesters and call raids against exposed positions.</p><p><b>Army:</b> veterans gain ranks up to five-star general. Each general raises up to 20 unranked skeletons/mages. Barracks train weaker, unranked reinforcements, fast scouts and repair engineers. Mercenaries are unavailable.</p><p><b>Orders:</b> select a general, choose Defend, Siege, Garrison or Assault in the command panel, then click a position. Generals stay behind their troops and withdraw from danger. Set a rally point and press F to regroup.</p><p><b>Siege machines:</b> workshops build mage towers (6 mages) and assault tanks (8 skeletons). Select a machine to load nearby troops or unload. Both cannons fire independently and consume one soul per shot.</p><p><b>Healing:</b> [8] casts Mend for 55 mana. Two-star generals use a weaker heal with their own mana. Engineers repair nearby damaged machines/buildings using gold.</p><p><b>Fortress:</b> buildings cannot be captured. Destroy the crypt to stop reinforcements and the soul battery to weaken the throne’s ward. Break a gate or a wall to make an entrance. Enemy generals drop loot and cannot be revived.</p><p><b>Controls:</b> Ctrl+F1–F9 assigns groups; F1–F9 recalls. Ctrl+Shift+S/L quick saves/loads. Right-click moves/attacks; A attack-moves; H holds. Red minimap crosses mark blocked routes.</p><div class="cta"><button class="btn" id="siegeHelpBack">Back</button></div></div>`;
+      o.innerHTML=`<div class="box panel" style="max-width:760px;text-align:left"><h1>ACT II <span>SIEGE ORDERS</span></h1><p><b>Objective:</b> defeat the defending general and destroy the throne. Surviving MAJ-and-above veterans, existing revived bosses and your hero march to the next stronghold.</p><p><b>Economy:</b> scout guarded wells, clear their defenders and build harvesters. Gold pays for buildings, training and engineer repairs; souls pay for troops and cannon fire. Enemy scouts can discover your harvesters and call raids against exposed positions.</p><p><b>Army:</b> veterans gain ranks up to five-star general. Each general raises up to 6 unranked skeletons/mages. Barracks train weaker, unranked reinforcements, fast scouts and repair engineers. Mercenaries are unavailable.</p><p><b>Orders:</b> select a general, choose Defend, Siege, Garrison or Assault in the command panel, then click a position. Generals stay behind their troops and withdraw from danger. Set a rally point and press F to regroup.</p><p><b>Siege machines:</b> workshops build mage towers (6 mages) and assault tanks (8 skeletons). Select a machine to load nearby troops or unload. Both cannons fire independently and consume one soul per shot.</p><p><b>Healing:</b> [8] casts Mend for 55 mana. Two-star generals use a weaker heal with their own mana. Engineers repair nearby damaged machines/buildings using gold.</p><p><b>Fortress:</b> buildings cannot be captured. Destroy the crypt to stop reinforcements and the soul battery to weaken the throne’s ward. Break a gate or a wall to make an entrance. Enemy generals drop loot and cannot be revived.</p><p><b>Controls:</b> Ctrl+F1–F9 assigns groups; F1–F9 recalls. Ctrl+Shift+S/L quick saves/loads. Right-click moves/attacks; A attack-moves; H holds. Red minimap crosses mark blocked routes.</p><div class="cta"><button class="btn" id="siegeHelpBack">Back</button></div></div>`;
       $('siegeHelpBack').onclick=()=>{if(G.mode==='intro')showOverlay('intro');else o.style.display='none';};
     }
   };

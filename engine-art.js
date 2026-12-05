@@ -54,6 +54,7 @@
   // and robed mages stand within the open balcony rather than over the wheels.
   ctx.save();ctx.beginPath();ctx.rect(-25,-65,50,65);ctx.clip();
   previous.draw({...p,host:null,x:0,y:tower?0:9,selected:false,wallLevel:0,rise:0,face:facing,anim:p.atkAnim>0?p.anim:0},t);
+  window.__game.officerTactics?.drawUniform({...p,host:null,x:0,y:tower?0:9,wallLevel:0,rise:0});
   ctx.restore();
   if(p.hp<p.maxHp)bar(0,-39,22,p.hp/p.maxHp,'#85cd70',2);
   if(p.rank!=null){const icon=insignia(p.rank);ctx.drawImage(icon,-icon.width/2,-53);}
