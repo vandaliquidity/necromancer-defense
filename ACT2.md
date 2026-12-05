@@ -96,7 +96,7 @@ The machine/stronghold suite passed 20 checks covering directional artwork, exte
 
 The live-startup regression uses the local server and leaves the real frame loop running after placement. It verifies continued simulation after the Necropolis, another building and save/load. Campaign navigation skips the unused Act I flow field. Legacy field costs use float64 working precision, and A* no longer shares the heap of a pending field rebuild. The reproduced startup stall spent about 18 seconds in that old field calculation; the corrected live run had a longest startup update below 8 ms. A large-map legacy field also completed in the regression while an interleaved A* search preserved its pending heap.
 
-The current synthetic stress fixture loads the real sprite atlases at 1600×1000, medium effects, with 48 allied units, 300 mobile enemies and 92 structures. Mean frame work was approximately 27 ms at 1× and 45 ms at 3×; p95 was approximately 33 ms and 62 ms. These measurements exclude browser scheduling/input latency and use headless Chromium, so they are not an FPS guarantee. Dense fights at 3× remain a performance limitation. Raw results are in `act2-benchmark.json`.
+The current synthetic stress fixture loads the real sprite atlases at 1600×1000, medium effects, with 48 allied units, 300 mobile enemies and 92 structures. After integrating the newer baked siege artwork and boss movement, mean frame work was approximately 40 ms at 1× and 73 ms at 3×; p95 was approximately 54 ms and 101 ms. These measurements exclude browser scheduling/input latency and use headless Chromium, so they are not an FPS guarantee. Dense fights at 3× remain a performance limitation. Raw results are in `act2-benchmark.json`.
 
 ### Personal armies and tactical doctrines
 

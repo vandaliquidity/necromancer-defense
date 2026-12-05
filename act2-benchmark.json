@@ -19,20 +19,20 @@
   "one": {
     "speed": 1,
     "samples": 48,
-    "meanUpdateMs": 2.7937500004967055,
-    "meanRenderMs": 24.67083333277454,
-    "meanFrameWorkMs": 27.464583333271246,
-    "medianFrameWorkMs": 27.200000002980232,
-    "p95FrameWorkMs": 33
+    "meanUpdateMs": 3.5604166655490794,
+    "meanRenderMs": 36.406250001241766,
+    "meanFrameWorkMs": 39.96666666679084,
+    "medianFrameWorkMs": 37.80000001192093,
+    "p95FrameWorkMs": 54
   },
   "three": {
     "speed": 3,
     "samples": 48,
-    "meanUpdateMs": 8.235416666604578,
-    "meanRenderMs": 37.06666666672876,
-    "meanFrameWorkMs": 45.302083333333336,
-    "medianFrameWorkMs": 44.900000005960464,
-    "p95FrameWorkMs": 62.1000000089407
+    "meanUpdateMs": 14.385416665424904,
+    "meanRenderMs": 58.31458333445092,
+    "meanFrameWorkMs": 72.69999999987583,
+    "medianFrameWorkMs": 65,
+    "p95FrameWorkMs": 101.30000001192093
   },
-  "routeCacheSize": 38
+  "routeCacheSize": 34
 }

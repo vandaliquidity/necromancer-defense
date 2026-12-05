@@ -126,6 +126,7 @@
   if(z.alive&&by?.specialisation==='frost')chill(z,by);
  };
  updateUnit=function(u,dt){
+  if(u.stagT>0)return old.update(u,dt);
   if(!u.dead&&u.rushLeft>0){
    const step=Math.min(dt,u.rushLeft),n=Math.max(1,Math.ceil(Math.hypot(u.rushVX,u.rushVY)*step/8)),x=u.x,y=u.y;
    for(let k=0;k<n;k++)tryMove(u,u.rushVX*step/n,u.rushVY*step/n);
@@ -227,7 +228,7 @@
  const intel=document.createElement('div');intel.id='tacticsIntel';intel.className='panel';intel.style.cssText='position:absolute;right:8px;top:85px;max-width:310px;padding:7px;pointer-events:none;font:12px/1.4 Georgia;color:#dbc8a7;display:none;z-index:11';document.body.appendChild(intel);
  const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  function refresh(){
-  const panelTop=Math.max(85,$('top').getBoundingClientRect().bottom+8);panel.style.top=intel.style.top=panelTop+'px';
+  const panelTop=Math.max(85,$('top').getBoundingClientRect().bottom+8,($('cmdIntel')?.getBoundingClientRect().bottom||0)+8);panel.style.top=intel.style.top=panelTop+'px';
   identify();const officers=units.filter(eligible).sort((a,b)=>(!!b.pinned)-(!!a.pinned)||(b.rank-a.rank));
   const pending=officers.filter(u=>!u.specialisation||u.rank>=15&&!u.colonelTraining).length;button.textContent='Officers'+(pending?' · '+pending:'');
   const key=ACT2?G.siege?.lastAspect||'balanced':(G.counting?G.plan?.tacticsProfile||profileFor(G.wave+1,G.seed):G.curPlan?.tacticsProfile||profileFor(G.wave,G.seed));
