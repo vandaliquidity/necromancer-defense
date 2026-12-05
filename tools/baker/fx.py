@@ -283,6 +283,8 @@ def bake_all(pool, OUT, P):
     for i in range(8): items.append(('chip', render_chip(200 + i)))
     for i in range(3): items.append(('shards', shard_ground(300 + i)))
     for i in range(3): items.append(('ichor', ichor(400 + i)))
+    import spells                      # v5.8.0 spell props: bone spikes, grasping hands, frost crystals
+    items += spells.items()
     lay = {}
     cells = []
     for k, a in items:

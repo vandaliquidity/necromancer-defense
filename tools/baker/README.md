@@ -1,4 +1,4 @@
-# Baked Steel sprite baker (v5.7.0, bones + ground in v5.7.1)
+# Baked Steel sprite baker (v5.7.0, bones + ground in v5.7.1, spell props in v5.8.0)
 
 Offline pipeline that turns small Python models into the ray-traced sprite sheets in `assets/baked/`.
 Deterministic: the same code always produces the same sheets.
@@ -51,3 +51,15 @@ Overrides `sprBld`, `drawNec54`, `drawDT54` and the build-bar icons. Turret head
   (stage 1), then once the base is placed draws worn lanes / flagstone paths along the enemy routes and scatters props
   (stage 2). Nothing is added per frame except the existing light pools (tinted warm). Props are never rotated or mirrored,
   so their baked shadows always match the sun. `?ground=0` keeps the classic ground; Act II and low-memory devices too.
+
+## v5.8.0: spell props (Grave Arcana)
+
+- `spells.py` models the spell props and `fx.py` appends them to the fx sheet: four bone-spike clusters (`bspike`, 2-3
+  traced limbs on a dirt mound, some with a skull), three grasping hands (`bhand`, forearm, palm, curled finger chains)
+  and three frost-crystal clusters (`icesp`). Each cell is 128 px with the ground contact at (64, 115). `python3 bake.py fx`
+  re-bakes only the fx sheet (~15 s).
+- Runtime: `spell-fx.js` layers every player spell (cast wind-up glyph and motes, main effect from these props plus cached
+  procedural sprites for glyph circles, soul-fire columns, light pools and waves, impact flash, short shake on big spells,
+  baked ground marks, enemy hit flashes) and the Major+ mage mini spells at smaller scale. One pooled particle list (520),
+  pause/speed-aware clock, nothing re-rendered per frame. Visual only: spell numbers are untouched. `?spellfx=0` or
+  `__spellFx.toggle(false)` restores the classic effects.
