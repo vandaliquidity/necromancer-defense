@@ -63,3 +63,23 @@ Overrides `sprBld`, `drawNec54`, `drawDT54` and the build-bar icons. Turret head
   baked ground marks, enemy hit flashes) and the Major+ mage mini spells at smaller scale. One pooled particle list (520),
   pause/speed-aware clock, nothing re-rendered per frame. Visual only: spell numbers are untouched. `?spellfx=0` or
   `__spellFx.toggle(false)` restores the classic effects.
+## v5.8: bosses, walls, gates and siege machines (`bake2.py` → `assets/baked2`)
+
+    python3 bake2.py bosses            # all 8 bosses (or name them: gravelord rotKing ...)
+    python3 bake2.py walls             # Act I walls/ramps/fort gates + Act II curtain wall, gatehouse, palisade
+    python3 bake2.py machines          # siege tower, assault tank, supply wagon
+    BAKE_JOBS=4 ...                    # worker count (each worker holds a few frames; mind RAM)
+
+- `rig.py` — extra materials (stone armour plates, hide, robe, chitin, fur, element cores), plate-loss by damage stage,
+  glowing cracks, walk-cycle helpers, collapse (buckle → topple → ruin) and per-heading rendering.
+- `bosses.py` — one builder per boss `(phase, attack, stage) -> Model`; `BOSSES` sets size, element, stride, sheet
+  resolution and display scale. Sheets: `<boss>_<stage>.webp` (32 headings × 6 walk frames + strike) and `<boss>_ruin.webp`.
+- `walls.py` — auto-tiled pieces by neighbour mask (N=1 E=2 S=4 W=8), 5 wall levels × 4 damage stages + rubble,
+  ramps, fort gate arches, Act II pieces. Ghost neighbour arms cast shadows; each piece keeps only its own ground shadow.
+- `machines.py` — 32 headings × (4 rolling frames + firing frame) × 3 stages + an 8-heading wreck; exports crew seats,
+  muzzle point, height and lift (hull drawn above the unit point like the old atlas, so riders stay above it).
+- `manifest.json` / `manifest.js` (`window.BAKED2`) are merged after every item, so groups can be re-baked separately.
+- Runtime: `baked-siege.js` (bosses via `sprUnit`, walls via `drawBuilding`, Act II structures via `drawZombie`, rubble
+  and fort gates in the ground pass) and `engine-art.js` (machines; the 8-way atlas stays as fallback). Sheets load on
+  first use and are dropped after 25 s unused. `?baked2=0` or `?lowmem=1` turns it off; `__baked2.toggle()` at runtime.
+- Previews: `preview_units.py <boss>`, `preview_walls.py out.png <lvl> <stage|mix>`.
