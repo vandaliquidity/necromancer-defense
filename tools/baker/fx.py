@@ -180,6 +180,93 @@ def wreck_model(size, seed):
     return m
 
 
+# ---------------------------------------------------------------- bone shots (catapult ammunition)
+def shot_model(kind, theta, seed=0):
+    """a skull or lashed bone bundle tumbling by theta degrees about the horizontal axis."""
+    import bones
+    m = Model('shot'); R = random.Random(seed)
+    with m.group((0, 0, 0), rx=theta, ry=theta * .6, rz=25):
+        if kind == 'skull':
+            bones.skull(m, (0, 0, 0), 1.45, 0, 'eye')
+        else:
+            for i in range(5):
+                a = i / 5 * math.tau + .4; r = 1.6
+                bones.limb(m, (-7.5, math.cos(a) * r, math.sin(a) * r), (7.5, math.cos(a) * r * 1.1, math.sin(a) * r * 1.1), 2.4)
+                for sx in (-8, 8):
+                    for sg in (-1, 1): m.sphere((sx, math.cos(a) * r + sg * .8, math.sin(a) * r), 2.3, 'bone')
+            for x in (-3, 3): m.cyl((x, 0, 0), 5.6, 1.4, 'iron', rot=(0, 90, 0))
+    return m
+
+
+def render_shot(kind, theta, seed=0):
+    m = shot_model(kind, theta, seed)
+    G = trace(m.prims, (-16, -18, 64, 64), 2.0, 3, ao=(8, 5.0), ground=False)
+    return downsample(shade(G, m.prims), 3)
+
+
+def chip_model(seed):
+    R = random.Random(seed); m = Model('chip')
+    k = seed % 4
+    with m.group((0, 0, 0), rx=R.uniform(0, 360), ry=R.uniform(0, 360), rz=R.uniform(0, 360)):
+        if k == 0: m.cone((0, 0, 0), 2.6, R.uniform(6, 9), .25, 'bone')
+        elif k == 1: m.box((0, 0, 0), (R.uniform(3, 5), R.uniform(2, 3), R.uniform(.9, 1.4)), 'bone')
+        elif k == 2: m.cyl((0, 0, 0), 2.0, R.uniform(4, 6), 'bone')
+        else:
+            m.sphere((0, 0, 0), (4, 3.4, 2.4), 'bone'); m.box((1.2, 0, -1), (2.4, 2.4, 1.2), 'bone')
+    return m
+
+
+def render_chip(seed):
+    m = chip_model(seed)
+    G = trace(m.prims, (-8, -9, 32, 32), 2.0, 3, ao=(6, 3.0), ground=False)
+    return downsample(shade(G, m.prims), 3)
+
+
+def shard_ground(seed, S=CELL):
+    """ground mark of a bone-shot hit: pale dust ring, radial splinters, skull fragments."""
+    R = random.Random(seed); m = Model('shards')
+    for i in range(R.randint(10, 15)):
+        a = R.random() * math.tau; r = R.uniform(5, 26); l = R.uniform(4, 9)
+        q = a + R.uniform(-.5, .5)
+        m.cone((math.cos(a) * r, math.sin(a) * r, 1.0), 2.2, l, .2, 'bone', rot=(0, 90, math.degrees(q)))
+    for i in range(2):
+        a = R.random() * math.tau; r = R.uniform(6, 18)
+        m.sphere((math.cos(a) * r, math.sin(a) * r, 1.6), (5, 4.4, 3), 'bone')
+    m.box((0, 0, .2), (3, 3, .4), 'rubble')
+    G = trace(m.prims, (-32, -32, 128, 128), 2.0, 3, ao=(8, 5.0))
+    bone = downsample(shade(G, m.prims), 3)
+    y, x = np.mgrid[0:S, 0:S].astype(np.float64); r = np.hypot(x - S / 2, y - S / 2) / (S / 2)
+    p = np.stack([x.ravel() * .09, y.ravel() * .09, np.full(S * S, seed * 1.0)], 1)
+    n = fbm(p, 4, seed).reshape(S, S)
+    dust = sstep(.95, .35, r) * (.55 + .6 * n) * .32
+    dcol = np.stack([.62, .57, .5], -1)
+    out = np.zeros((S, S, 4), np.float64); out[..., :3] = dcol; out[..., 3] = np.clip(dust, 0, 1)
+    b = bone.astype(np.float64) / 255.0; a = b[..., 3:4]
+    out[..., :3] = out[..., :3] * (1 - a) + b[..., :3] * a; out[..., 3] = np.maximum(out[..., 3], b[..., 3])
+    return (np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)
+
+
+def ichor(seed, S=CELL):
+    """dark green-black blood/ichor splat (Persistent battle decal)."""
+    R = np.random.RandomState(seed)
+    y, x = np.mgrid[0:S, 0:S].astype(np.float64); c = S / 2
+    dx, dy = (x - c) / c, (y - c) / c; r = np.hypot(dx, dy); a = np.arctan2(dy, dx)
+    p = np.stack([x.ravel() * .07, y.ravel() * .07, np.full(S * S, seed * 1.0)], 1)
+    n = fbm(p, 5, seed).reshape(S, S)
+    rays = .5 + .5 * np.sin(a * R.randint(6, 11) + n * 7)
+    edge = .42 + .3 * (n - .5) + .2 * rays
+    al = sstep(edge, edge - .12, r)
+    drops = np.zeros_like(al)
+    for _ in range(18):
+        ang = R.rand() * 6.283; rr = R.uniform(.45, .92); cx, cy = np.cos(ang) * rr, np.sin(ang) * rr
+        drops = np.maximum(drops, sstep(.075, .035, np.hypot(dx - cx, dy - cy)))
+    al = np.maximum(al, drops) * .85
+    sheen = sstep(.55, .85, n) * sstep(.6, .0, r)
+    col = np.stack([.03 + .03 * sheen, .06 + .1 * sheen, .03 + .03 * sheen], -1)
+    rgba = np.concatenate([to_srgb(np.clip(col, 0, 1)), np.clip(al, 0, 1)[..., None]], -1)
+    return (np.clip(rgba, 0, 1) * 255 + .5).astype(np.uint8)
+
+
 def bake_all(pool, OUT, P):
     items = []   # (key, array, extra)
     for i in range(6): items.append(('smoke', render_puff(11 + i, 'smoke')))
@@ -191,6 +278,11 @@ def bake_all(pool, OUT, P):
     for i in range(3):
         m = bones_model(91 + i); G = trace(m.prims, (-20, -20, 80, 80), 2.0, 3, ao=(10, 6.0))
         items.append(('bones', downsample(shade(G, m.prims), 3)))
+    for f in range(16): items.append(('bskull', render_shot('skull', f * 22.5, 3)))
+    for f in range(16): items.append(('bbundle', render_shot('bundle', f * 22.5, 4)))
+    for i in range(8): items.append(('chip', render_chip(200 + i)))
+    for i in range(3): items.append(('shards', shard_ground(300 + i)))
+    for i in range(3): items.append(('ichor', ichor(400 + i)))
     lay = {}
     cells = []
     for k, a in items:

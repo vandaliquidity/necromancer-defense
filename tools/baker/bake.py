@@ -122,6 +122,9 @@ def main():
         if want_fx:
             import fx
             man['fx'] = fx.bake_all(pool, OUT, P)
+        if not names or 'ground' in names:
+            import ground
+            man['ground'] = ground.bake_ground(pool, OUT)
     man['version'] = 1
     json.dump(man, open(mpath, 'w'), indent=0, sort_keys=True)
     with open(os.path.join(OUT, 'manifest.js'), 'w') as f:

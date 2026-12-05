@@ -7,6 +7,7 @@ Named points (m.point) are exported to the manifest for glows and muzzle flashes
 """
 import math, random
 from baker import Model
+import bones
 
 TAU = math.tau
 
@@ -573,6 +574,7 @@ SCALE = {'base': 1.45, 'merc': 1.12, 'lantern': 1.25, 'harvester': 1.15, 'dtower
 
 def build(name, lvl, dmg):
     m = TOWERS[name][0](lvl, dmg)
+    bones.add_bones(name, m, lvl, dmg, random.Random('bone-%s-%d-%d' % (name, lvl, dmg)))
     return m.scale(SCALE.get(name, 1.25))
 
 

@@ -109,13 +109,26 @@ def m_dark_stone(ctx):
     return m_stone(ctx, '#3a3640', '#1c1a20', 9, 4.6, .3)
 
 
-def m_bone(ctx, base='#cfc4a8', dark='#7d715c'):
+def m_bone(ctx, base='#cdc1a2', dark='#85755a'):
+    """aged bone: ivory -> yellowed, with marrow-brown stains, hairline cracks, pitting and grime in the hollows."""
     n = len(ctx['P']); P = ctx['P']
     g = fbm(P * .5, 4, 11); s = fbm(P * np.array([.15, .15, 1.8]), 3, 12)
-    a = mix(col(dark, n), col(base, n), np.clip(.35 + .7 * g, 0, 1))
+    age = sstep(.3, .75, fbm(P * .09 + 7, 3, 14))                       # yellowing by region
+    ivory, yellow = col(base, n), col('#b9a06a', n)
+    a = mix(ivory, yellow, age * .75)
+    a = mix(col(dark, n), a, np.clip(.45 + .65 * g, 0, 1))
     a = a * (0.85 + .15 * s)[:, None]
-    stain = sstep(.55, .8, fbm(P * .2 + 4, 3, 13)) * .5
+    stain = sstep(.55, .8, fbm(P * .2 + 4, 3, 13)) * .55
     a = mix(a, col('#4a3d2c', n), stain)
+    # hairline cracks (ridged noise) and small pits
+    rid = np.abs(fbm(P * .7 + 20, 3, 15) - .5) * 2
+    crack = sstep(.06, .0, rid) * .8
+    a = a * (1 - crack)[:, None]
+    pit = sstep(.78, .9, fbm(P * 2.2, 2, 16)) * .5
+    a = a * (1 - pit)[:, None]
+    # grime: darker towards the lower parts of the object and in noisy patches
+    gr = sstep(.5, .85, fbm(P * .35 + 40, 3, 17)) * .5
+    a = mix(a, col('#2c261e', n), gr * .55)
     return a, None, None
 
 
@@ -211,6 +224,27 @@ def m_soil(ctx):
     return mix(col('#1a1512', n), col('#3a2e24', n), g), None, None
 
 
+def m_bark(ctx):
+    """dead wood: grey-brown, long vertical ridges, pale cracked patches."""
+    n = len(ctx['P']); P = ctx['P']
+    r = fbm(P * np.array([1.6, 1.6, .22]), 3, 111); g = fbm(P * .4, 3, 112)
+    a = mix(col('#120f0d', n), col('#3a3028', n), np.clip(.25 + .85 * r, 0, 1))
+    a = mix(a, col('#574e42', n), sstep(.62, .8, g) * .5)
+    return a, None, None
+
+
+def m_straw(ctx):
+    n = len(ctx['P']); P = ctx['P']; g = fbm(P * 1.1, 2, 121)
+    return mix(col('#3a3320', n), col('#8a7a42', n), g), None, None
+
+
+def m_mossy(ctx):
+    a, e, c = m_stone(ctx, '#58545a', '#2c2930', 10, 6, .8)
+    n = len(ctx['P']); P = ctx['P']
+    mo = sstep(.5, .75, fbm(P * .22 + 9, 4, 131)) * .75
+    return mix(a, col('#3d5128', n), mo), e, c
+
+
 MATS = {
     'stone': m_stone, 'block': m_block, 'dstone': m_dark_stone, 'bone': m_bone, 'iron': m_iron, 'wood': m_wood,
     'roof': m_roof, 'deck': m_deck, 'cloth': lambda c: m_cloth(c, '#4a1420'), 'vcloth': lambda c: m_cloth(c, '#2e1a48'),
@@ -218,7 +252,7 @@ MATS = {
     'ley': m_emit('#7dff4a', 3.2), 'soul': m_emit('#54ffd8', 3.0), 'violet': m_emit('#b067ff', 3.4),
     'frost': m_emit('#8fd0ff', 3.0), 'ember': m_emit('#ff8a2a', 3.5), 'gold_glow': m_emit('#ffd27a', 3.2),
     'eye': m_emit('#9dff6a', 5.0), 'void': lambda c: (col('#050407', len(c['P'])), None, None),
-    'plague': m_emit('#9be33a', 2.0), 'brew': m_brew,
+    'plague': m_emit('#9be33a', 2.0), 'brew': m_brew, 'bark': m_bark, 'straw': m_straw, 'mossy': m_mossy,
 }
 EMISSIVE = {'brew', 'ley', 'soul', 'violet', 'frost', 'ember', 'gold_glow', 'eye', 'plague'}
 
