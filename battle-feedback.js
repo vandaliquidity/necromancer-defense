@@ -71,3 +71,44 @@
  loadGameData=function(...args){reset();const r=old.load(...args);for(const b of buildings)if(b.battleLastHit!==undefined&&G.time-b.battleLastHit<9)attacks.set(b,{time:b.battleLastHit,lost:false});dock();showAlerts();return r;};
  Object.assign(window.__game,{battleFeedback:{failed,dock,clearSelection,listAlerts,feedback,attackButton},toggleTree:(...a)=>toggleTree(...a),closeTree:(...a)=>closeTree(...a)});
 })();
+
+// One transaction repairs the fort and siege machines, with a persistent mobilisation surcharge.
+(()=>{
+ const old={hud:updateHUD,reset:newGame,carry:act2Carry,start:startGame};
+ const button=document.createElement('button');button.id='repairAll';button.className='btn';$('top').appendChild(button);
+ function uses(){return Math.max(0,Math.floor(Number(G.repairAllUses)||0));}
+ function quote(){
+  const targets=[...buildings.filter(b=>b.alive&&!b.siegeEnemy),...units.filter(u=>!u.dead&&u.engine)];
+  const damaged=targets.filter(o=>Number.isFinite(o.hp)&&Number.isFinite(o.maxHp)&&o.hp>0&&o.maxHp>o.hp);
+  let value=0,hp=0;
+  for(const o of damaged){
+   const replacement=o.engine?(MINIONS[o.utype]?.gold||500):(o.type==='base'?500:tCost(o.type))*(1+.5*(o.lvl||0));
+   hp+=o.maxHp-o.hp;value+=replacement*.5*(o.maxHp-o.hp)/o.maxHp;
+  }
+  const multiplier=1+.05*uses();
+  return {targets:damaged,hp,cost:damaged.length?Math.ceil(Math.max(25,value)*multiplier):0,multiplier};
+ }
+ function refresh(){
+  const q=quote(),playing=G.mode==='play'&&G.base?.alive;
+  button.style.display=playing?'':'none';button.textContent=q.cost?`Repair All · ${q.cost}g`:'Repair All · Full HP';
+  button.disabled=!playing||!q.cost||G.gold<q.cost;
+  button.title=`Restore all surviving friendly buildings and siege machines. ${q.targets.length} damaged; ${Math.ceil(q.hp)} HP missing. Cost: ${q.cost} gold. Surcharge: +${uses()*5}%; increases by 5 percentage points per use. Destroyed structures must be rebuilt.${q.cost>G.gold?' Not enough gold.':''}`;
+  return q;
+ }
+ function repair(){
+  const q=quote();
+  if(G.mode!=='play'||!G.base?.alive)return false;
+  if(!q.targets.length){toast('Buildings and siege machines are already fully repaired.');return false;}
+  if(G.gold<q.cost){toast(`Repair All needs ${q.cost} gold; you have ${Math.floor(G.gold)}.`,'#ffb38c');refresh();return false;}
+  G.gold-=q.cost;for(const o of q.targets)o.hp=o.maxHp;G.repairAllUses=uses()+1;
+  toast(`Repaired ${q.targets.length} buildings / machines for ${q.cost} gold. Next repair surcharge: +${uses()*5}%.`,'#9fe36d');
+  sfx('click');updateHUD();return true;
+ }
+ button.onclick=repair;
+ updateHUD=function(...args){const r=old.hud(...args);refresh();return r;};
+ newGame=function(...args){const r=old.reset(...args);G.repairAllUses=0;refresh();return r;};
+ act2Carry=function(...args){const c=old.carry(...args);c.repairAllUses=uses();return c;};
+ startGame=function(...args){const carried=G.a2carry?.repairAllUses||0,r=old.start(...args);G.repairAllUses=carried;refresh();return r;};
+ Object.assign(window.__game,{repairAll:{quote,repair,refresh,button},act2Carry:(...a)=>act2Carry(...a),startGame:(...a)=>startGame(...a)});
+ refresh();
+})();
