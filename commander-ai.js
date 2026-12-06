@@ -22,7 +22,7 @@
   // reserve, skirmish screen). Staged siege: rams batter while the rest hold neat ranks out of range, then the charge.
   const ARMY = API.ARMY = { start: 20, minPool: 40, four: 22, cap: { line: 150, wing: 70, screen: 30, sappers: 6 }, rams: 2, ramsLate: 3, ramsLateFrom: 24, shield: 8, haul: 10, dogConv: .45,
     stage: { siege: 40, line: 190, screen: 120, wing: 90, reserve: 250 }, lat: { screen: .5, reserve: -.5 }, deployMax: 40, siegeMax: 30, probeAt: 4, chargeSpd: 1.25, reserveDelay: 6,
-    reformAt: .4, reformAfter: 8, holdLoss: .25, siegeFall: .3, siegeAdvMax: 60, marshalHp: 1.5, capMarshalHp: 1.8, subHp: 5 / 7 };
+    holdCoh: .7, holdSettle: 12, reformAt: .4, reformAfter: 8, holdLoss: .25, siegeFall: .3, siegeAdvMax: 60, marshalHp: 1.5, capMarshalHp: 1.8, subHp: 5 / 7 };
   BOUNTY.marshal = 2.2; BOUNTY.tok.marshal = .6; BOUNTY.relic.marshal = .35;
   const SPLASH = new Set(['obelisk', 'pyre', 'catapult', 'cauldron', 'lich', 'mortar', 'bell', 'base']);
   const SINGLE = new Set(['spike', 'soulLance', 'sniper', 'outpost']);
@@ -544,6 +544,8 @@
     if (g.state === 'hold') { g.holdT = (g.holdT || 0) + .2; return true; }
     if (g.state === 'advance' && g.siege) { g.advT = (g.advT || 0) + .2; if (g.advT > ARMY.siegeAdvMax) release(g); return true; }
     return false; }
+  function dressed(g) { if (!g.slots || !g.members.length) return 1; let ok = 0; for (const z of g.members) { const p = slotPos(g, z); if (p && Math.abs(z.x - p[0]) + Math.abs(z.y - p[1]) < 50) ok++; } return ok / g.members.length; }
+  API.dressed = dressed;
   function armyTickAll(dt) { const D = G.cmdArmies; if (!D) return; for (const k in D) { const a = D[k]; if (a.wave < G.wave - 2 && (a.phase === 'broken' || a.phase === 'done' || !armyAlive(a))) { delete D[k]; continue; } armyTick(a, dt); } }
   function armyTick(a, dt) { if (a.phase === 'broken' || a.phase === 'done') return; a.t += dt; a.pt += dt; a.dt = (a.dt || 0) - dt; if (a.dt > 0) return; a.dt = .2;
     const F = armyGroups(a), M = F.line; a.peak = Math.max(a.peak, armyAlive(a));
@@ -551,7 +553,7 @@
     for (const g of Object.values(F)) if (g.state === 'rejoin') rejoin(a, g);
     if (a.phase === 'muster') { if (!M) { if (a.t > 24) a.phase = 'done'; return; } const ready = g => g && (g.members.length + (g.lost || 0) >= g.expect * .7 || g.t > 10 || g.expect === 0);
         if ((ready(M) && (!F.siege || ready(F.siege) || !a.specs.some(s => s.arole === 'siege'))) || M.t > 14) deploy(a); return; }
-    if (a.phase === 'deploy') { const sg = F.siege, sOk = !liveG(sg) || sg.state === 'hold', mOk = M.state === 'hold';
+    if (a.phase === 'deploy') { const sg = F.siege, sOk = !liveG(sg) || sg.state === 'hold', mOk = M.state === 'hold' && (dressed(M) >= ARMY.holdCoh || M.holdT > ARMY.holdSettle); // ranks dressed first
       if ((sOk && mOk) || a.pt > ARMY.deployMax) { if (liveG(sg) && sg.state !== 'hold') { sg.state = 'hold'; } startSiege(a); } return; }
     if (a.phase === 'siege') { const sg = F.siege;
       if (F.screen && liveG(F.screen) && !a.probed && a.pt >= ARMY.probeAt && F.screen.state === 'hold') { a.probed = 1; const def = readDefence(), alt = [1, -1].map(d => (a.axis + d + 8) % 8).sort((x, y) => def.str[x] - def.str[y]); const s = alt[0];
