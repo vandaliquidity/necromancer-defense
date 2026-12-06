@@ -55,14 +55,9 @@ const root=path.resolve(__dirname,'..');
       let eased=0;for(let w=8;w<=14;w++){const p=buildWave(w,{graves:graveTiles,seed:G.seed});let hp=0;for(const s of p.spawns)if(!s.boss&&s.sector!=='GRAVE')hp+=(ZOMBIES[s.type]||{hp:0}).hp*(s.hpMul||p.hpMul);
         check(p.eased<=1&&(hp<=E.budget(w)*1.02||p.eased===E.EASE.floor),`Wave ${w}: ${Math.round(hp)} HP (budget ${Math.round(E.budget(w))}, x${p.eased})`);if(p.eased<1)eased++;}
       check(eased>=2,'Spiky early waves are smoothed');const p7=buildWave(7,{graves:graveTiles,seed:G.seed});check(!p7.eased,'Waves before 8 are untouched');
-      // ---- 6. repair
-      fresh();G.wave=10;G.mode='play';const b=B();b.hp=b.maxHp*.5;G.gold=1000;E.refresh();const btn=$('repairBtn');
-      check(btn&&btn.style.display!=='none'&&!btn.disabled&&/Repair/.test(btn.textContent),'Repair button is visible: '+(btn&&btn.textContent));
-      const c0=E.cost();check(c0===E.REPAIR.gold0+E.REPAIR.goldW*10,'Repair costs '+c0+' gold at wave 10');
-      check(E.repair()&&Math.abs(b.hp/b.maxHp-.75)<.01&&G.gold===1000-c0,'Repair restores 25% for the gold');
-      check(!E.repair()&&G.repairCd>0,'…then cools down ('+G.repairCd+' s)');E.refresh();check(btn.disabled&&/s$/.test(btn.textContent),'Button shows the cooldown: '+btn.textContent);
-      const sv=JSON.parse(JSON.stringify(serializeGame()));loadGameData(sv);G.paused=true;check(G.repairCd>30,'Repair cooldown survives save/load');
-      G.paused=false;adv(E.REPAIR.cd+1);check(E.canRepair(),'Ready again after the cooldown');
+      // ---- 6. repair: the owner's Repair All button is present, and my smoothing does not add a second one
+      fresh();G.wave=10;G.mode='play';B().hp=B().maxHp*.5;G.gold=1000;__game.repairAll.refresh();
+      check(!$('repairBtn')&&$('repairAll')&&$('repairAll').style.display!=='none'&&!$('repairAll').disabled,'The Repair All button is on screen once the Necropolis is hurt: '+$('repairAll').textContent);
       return res;});
     for(const l of out)console.log('ok -',l);
     assert.deepEqual(errors,[],'page errors: '+errors.join('\n'));

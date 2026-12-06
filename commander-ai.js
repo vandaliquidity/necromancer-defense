@@ -9,7 +9,7 @@
   // flank from wave 11), smaller buffs, no adaptation, no feint/warband/escalation. Grows each wave; full commanders from 15.
   const HSTART = 8, HERALD = API.HERALD = { dmg: 1.15, def: .9, size0: 16, sizeW: 4, hp: 3.5, armor: 1, hit: 1.25, flankFrom: 11 };
   // 'Commanded': followers fight harder while their commander lives (kill the commander to break them)
-  const BUFF = API.BUFF = { dmg: 1.35, def: .75, warband: .2, perWave: .025, ramp: .14, late: .15, lateFrom: 23, bossLate: .8, pressUp: .12, pressDown: .3, pressMax: 1.2 };
+  const BUFF = API.BUFF = { dmg: 1.35, def: .75, warband: .2, perWave: .025, ramp: .14, late: .35, lateFrom: 21, bossLate: .8, pressUp: .12, pressDown: .3, pressMax: 1.2 };
   // v5.8.6: at most CAP adaptations at once; a habit used two waves running loses 15% priority so others can rotate in
   const CAP = API.CAP = { max: 2, fatigue: .85 };
   // v5.8.6 recovery ('scavenger') wave after a boss wave or a wave that hurt you: fewer, weaker troops, no new adaptation, escalation held
