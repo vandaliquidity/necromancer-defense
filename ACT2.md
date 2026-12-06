@@ -79,6 +79,7 @@ node tests/officer-preview.cjs
 node tests/act1-personal-army.cjs
 node tests/soul-cart.cjs
 node tests/soul-cart-preview.cjs
+node tests/playability-feedback.cjs
 ```
 
 This is the first playable campaign implementation. Buildings are drawn in cached canvas art; machines use compact pre-rendered sprites based on the approved illustrations in `concept-art/siege-machines`. Costs, difficulty, path congestion and performance still require playtesting across real devices. This is not a claim of a finished or balanced campaign.
@@ -119,6 +120,12 @@ Impacts use lightweight 2D velocity, mass, short airborne poses and bounded cont
 From wave four, Act I alternates swarm, armour, fast, ranged and mixed doctrines. Nonmixed waves favour one type (~75%) while retaining support troops and scheduled bosses. The HUD previews a doctrine and tower/officer counters. Act II camp doctrines persist in saves and appear on scouted camp hover; finite-reserve sorties vary composition without adding periodic Act I waves. Existing deployed camp guards retain their identities. Full player runs are still needed to tune these matchups and the smaller-army economy.
 
 ### Reliquary of the Vanquished
+
+### Playability feedback
+
+`battle-feedback.js` records the pause state when Skills opens and restores it when Skills closes. Selection cards occupy a scrollable slot in the bottom HUD, replacing the inventory while shown, and empty-ground clicks clear selection. They hide during building placement. Respite controls are compact and remain inside the top bar.
+
+Failed build clicks show a persistent, nonblocking reason without charging gold. Clicking a locked tower cancels the previous placement tool, preventing the following map click from placing the previously selected tower. Friendly tower/economy attacks create a clickable top-bar alert and bounded minimap pulses. In Act I, the opening four seconds of a new attack episode have a damage budget of 18% maximum HP immediately plus 12% per elapsed second; sustained attacks after that remain unthrottled. The episode resets after eight seconds without damage. Walls and the Necropolis retain their existing behaviour. This provides an initial response window rather than permanent damage immunity.
 
 At hero level five, a scouted boss corpse offers **Revive fighter** or **Absorb soul**, through its selection panel or the top-bar **Reliquary** button. Bring the Necromancer within 360 pixels. Either choice consumes the corpse and all mana, requires at least 80% mana and uses the shared revival cooldown. Absorption works when revived-boss slots are full; the corpse cannot subsequently be revived, including through a stale reference. Enemy campaign generals still do not leave revivable corpses.
 
