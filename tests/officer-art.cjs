@@ -16,7 +16,7 @@ const root=path.resolve(__dirname,'..');
   const body=async page=>{
     // set up, draw each unit type at ranks 9..15 and hash a patch of the canvas
     await page.evaluate(()=>{render=function(){};newGame(false,4242);chooseDoctrine('commander');$('ov').style.display='none';startGame(66,50);G.paused=true;G.gold=1e6;window.__draw=(type,rank,lv)=>{
-      const B=G.base;const u=type==='hero'?G.hero:spawnMinion(type,B.x+200,B.y+120);if(type==='hero'){u.level=lv;u.x=B.x+200;u.y=B.y+120;}else{u.rise=0;u.rank=rank;if(rank>=10)applyOfficer(u);}u.face=Math.PI/2;u.anim=0;u.atkAnim=0;u.castT=0;
+      const B=G.base;const u=type==='hero'?G.hero:spawnMinion(type,B.x+200,B.y+120);if(type!=='hero'){u.utype=type;u.r=MINIONS[type].r;}if(type==='hero'){u.level=lv;u.x=B.x+200;u.y=B.y+120;}else{u.rise=0;u.rank=rank;if(rank>=10)applyOfficer(u);}u.face=Math.PI/2;u.anim=0;u.atkAnim=0;u.castT=0;
       cam.z=3;cam.x=u.x-240;cam.y=u.y-150;ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#303030';ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);ctx.setTransform(cam.z,0,0,cam.z,-cam.x*cam.z,-cam.y*cam.z);
       (type==='hero'?drawHero:drawMinion)(u,1);ctx.setTransform(1,0,0,1,0,0);
       const px=Math.round((u.x-cam.x)*cam.z),py=Math.round((u.y-cam.y)*cam.z);const d=ctx.getImageData(px-70,py-110,140,150).data;let h=2166136261;for(let i=0;i<d.length;i+=4){h=Math.imul(h^d[i]^(d[i+1]<<8)^(d[i+2]<<16),16777619);}if(type!=='hero')u.dead=true;return h>>>0;};});
@@ -47,7 +47,7 @@ const root=path.resolve(__dirname,'..');
         return out;});
       return [...res,...r2];});
     // lowmem + off
-    const r3=await run('?lowmem=1',async page=>{await page.evaluate(()=>{render=function(){};newGame(false,4242);chooseDoctrine('commander');$('ov').style.display='none';startGame(66,50);G.paused=true;const B=G.base;for(const t of ['warrior','golem','colossus']){const u=spawnMinion(t,B.x+200,B.y+120);u.rise=0;u.rank=15;applyOfficer(u);}G.hero.level=25;for(let i=0;i<5;i++){ctx.setTransform(1,0,0,1,0,0);for(const u of units)drawMinion(u,1);drawHero(G.hero,1);}});await page.waitForTimeout(800);
+    const r3=await run('?lowmem=1',async page=>{await page.evaluate(()=>{render=function(){};newGame(false,4242);chooseDoctrine('commander');$('ov').style.display='none';startGame(66,50);G.paused=true;const B=G.base;for(const t of ['warrior','golem','colossus']){const u=spawnMinion(t,B.x+200,B.y+120);u.utype=t;u.r=MINIONS[t].r;u.rise=0;u.rank=15;applyOfficer(u);}G.hero.level=25;for(let i=0;i<5;i++){ctx.setTransform(1,0,0,1,0,0);for(const u of units)drawMinion(u,1);drawHero(G.hero,1);}});await page.waitForTimeout(800);
       return page.evaluate(()=>{for(const u of units)drawMinion(u,1);drawHero(G.hero,1);return['lowmem draws officer tiers without errors'];});});
     const r4=await run('?officerart=0',async page=>page.evaluate(()=>{render=function(){};newGame(false,4242);chooseDoctrine('commander');$('ov').style.display='none';startGame(66,50);const u=spawnMinion('warrior',G.base.x+50,G.base.y+50);u.rank=15;u.rise=0;if(OFFICER_ART_API.covers(u))throw Error('art should be off');drawMinion(u,1);return['?officerart=0 falls back to the old uniform'];}));
     assert.deepEqual(errors,[],'page errors: '+errors.join(' | '));

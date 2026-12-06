@@ -61,7 +61,7 @@ UNITS = {
     'mage':     dict(cell=106, ax=52.5, ay=63.1,  sz=21.5, sw=5.0, tz=17.0, th=4.8, td=3.4, hz=26.0, hr=3.5, lean=0.0, hip=9.0,  k=1.0, hero=0),
     'archer':   dict(cell=96,  ax=47.5, ay=58.1,  sz=19.5, sw=4.4, tz=15.5, th=4.2, td=3.0, hz=23.5, hr=3.3, lean=0.5, hip=10.0, k=1.0, hero=0),
     'runner':   dict(cell=96,  ax=47.5, ay=58.1,  sz=17.5, sw=4.2, tz=14.0, th=3.8, td=2.8, hz=21.0, hr=3.3, lean=2.0, hip=9.0,  k=1.0, hero=0),
-    'hero':     dict(cell=155, ax=77.0, ay=91.57, sz=27.0, sw=6.6, tz=21.5, th=6.0, td=4.2, hz=33.0, hr=4.4, lean=0.0, hip=13.0, k=1.0, hero=1),
+    'hero':     dict(cell=155, ax=77.0, ay=91.57, sz=27.0, sw=6.6, tz=21.5, th=6.0, td=4.2, hz=33.0, hr=4.4, lean=0.0, hip=13.0, k=1.3, hero=1),
     'colossus': dict(cell=221, ax=110.0, ay=136.5, sz=29.0, sw=16.5, tz=21.0, th=8.5, td=10.0, hz=30.5, hr=8.0, lean=3.0, hip=14.0, k=2.2, hero=0),
 }
 
