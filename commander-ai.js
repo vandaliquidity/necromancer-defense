@@ -419,7 +419,7 @@
   update = function (dt) { old.update(dt); if (!live()) return; for (const g of groups.values()) groupTick(g, dt); disorgTick();
     for (let i = fx.length - 1; i >= 0; i--) { fx[i].t += dt; if (fx[i].t >= fx[i].dur) fx.splice(i, 1); }
     for (const [id, g] of groups) if (g.state === 'done' && (!g.cmd || !g.cmd.alive) && !g.members.length && g.wave < G.wave - 1) groups.delete(id);
-    const el = document.getElementById('cmdBark'); if (el && el._t > 0) { el._t -= dt / Math.max(1, G.speed || 1); if (el._t <= 0) el.style.opacity = 0; } };
+    intelCTick(dt); const el = document.getElementById('cmdBark'); if (el && el._t > 0) { el._t -= dt / Math.max(1, G.speed || 1); if (el._t <= 0) el.style.opacity = 0; } };
   old.newGame = newGame;
   newGame = function () { groups.clear(); API.log.length = 0; disorgList.length = 0; fx.length = 0; G.cmdAdapt = null; const r = old.newGame.apply(this, arguments); resetCur(); updateIntel(); return r; };
   old.loadGameData = loadGameData;
@@ -451,7 +451,23 @@
   old.startWave2 = startWave;
   startWave = function () { const w0 = G.wave; const r = old.startWave2.apply(this, arguments);
     try { const p = G.curPlan; if (G.wave === w0 + 1 && p && p.recovery) { const el = document.getElementById('banner'); if (el) el.insertAdjacentHTML('beforeend', `<small style="color:#cbb994;opacity:.85">☠ Scavenger wave — the horde regroups${p.recovery.reason === 'boss' ? ' after the warlord' : ''}</small>`); } } catch (e) {}
+    try { if (G.wave === w0 + 1) showWaveIntel(G.curPlan); } catch (e) {}
     return r; };
+  // v5.8.7 centre intel line: at wave start the commanders' adaptations are announced mid-screen (like a bark), then fade
+  const INTEL = API.INTEL = { delay: 1.6, show: 5.5 };
+  function waveIntelText(p) { if (!p || !p.cmd) return '';
+    if (p.cmd.herald) { const s = p.cmd.groups[0]; return `⚑ A ${s ? s.title : 'Bone Herald'} leads the push${s && s.sector ? ' from the <b>' + DNAME[s.sector] + '</b>' : ''} — it seeks your weakest approach`; }
+    const A = G.cmdAdapt; const L = (A && A.active ? A.active : []).filter(a => a.k !== 'veterans').map(a => a.txt);
+    if (p.recovery) return '☠ Scavengers regroup — the commanders lick their wounds';
+    if (!L.length) return '⚔ The commanders are still reading your defence';
+    return '⚔ The commanders adapt: they ' + L.join(' · ');
+  }
+  API.waveIntelText = waveIntelText;
+  function showWaveIntel(p) { const txt = waveIntelText(p); if (!txt) return; ensureUI(); const el = document.getElementById('cmdIntelC'); if (!el) return;
+    el.innerHTML = txt; el._d = INTEL.delay; el._t = INTEL.show; el.style.opacity = 0; API.lastIntelC = txt.replace(/<[^>]+>/g, ''); }
+  API.showWaveIntel = showWaveIntel;
+  function intelCTick(dt) { const el = document.getElementById('cmdIntelC'); if (!el || !(el._t > 0)) return; const s = dt / Math.max(1, G.speed || 1);
+    if (el._d > 0) { el._d -= s; if (el._d <= 0) el.style.opacity = 1; return; } el._t -= s; if (el._t <= 0) el.style.opacity = 0; }
   // ---------------- drawing ----------------
   old.overlay = v5DrawWorldOverlay;
   v5DrawWorldOverlay = function (t) { old.overlay(t); try { drawGroups(t); drawFx(t); } catch (e) {} };
@@ -534,14 +550,15 @@
         ctx.restore(); } } }
   // ---------------- HUD: bark strip + intel line ----------------
   function ensureUI() {
-    if (document.getElementById('cmdIntel')) return;
+    if (document.getElementById('cmdIntel') && document.getElementById('cmdIntelC')) return; if (document.getElementById('cmdIntel')) { const ic = document.createElement('div'); ic.id = 'cmdIntelC'; document.body.appendChild(ic); return; }
     const st = document.createElement('style');
-    st.textContent = '#cmdBark{position:fixed;left:50%;top:132px;transform:translateX(-50%);font:bold 15px Georgia,serif;letter-spacing:.03em;text-shadow:0 2px 4px #000,0 0 10px rgba(0,0,0,.8);pointer-events:none;opacity:0;transition:opacity .35s;z-index:30;white-space:nowrap}' +
+    st.textContent = '#cmdIntelC{position:fixed;left:50%;top:31%;transform:translateX(-50%);font:bold 16px Georgia,serif;letter-spacing:.03em;color:#ffcf8a;text-shadow:0 2px 4px #000,0 0 12px rgba(0,0,0,.9);pointer-events:none;opacity:0;transition:opacity .6s;z-index:30;white-space:nowrap;padding:4px 14px;background:radial-gradient(ellipse at center,rgba(10,5,4,.5),rgba(10,5,4,0) 70%)}#cmdIntelC b{color:#ff9a6a}' +
+      '#cmdBark{position:fixed;left:50%;top:132px;transform:translateX(-50%);font:bold 15px Georgia,serif;letter-spacing:.03em;text-shadow:0 2px 4px #000,0 0 10px rgba(0,0,0,.8);pointer-events:none;opacity:0;transition:opacity .35s;z-index:30;white-space:nowrap}' +
       '#cmdIntel{position:fixed;right:8px;top:64px;max-width:540px;text-align:right;font:11px/1.35 sans-serif;color:#e8c9a0;background:rgba(14,8,10,.62);border:1px solid rgba(255,120,80,.25);border-radius:4px;padding:3px 7px;pointer-events:none;z-index:20;display:none}' +
       '#cmdIntel b{color:#ff9a6a}';
     document.head.appendChild(st);
     const b = document.createElement('div'); b.id = 'cmdBark'; document.body.appendChild(b);
-    const i = document.createElement('div'); i.id = 'cmdIntel'; document.body.appendChild(i);
+    const i = document.createElement('div'); i.id = 'cmdIntel'; document.body.appendChild(i); const ic = document.createElement('div'); ic.id = 'cmdIntelC'; document.body.appendChild(ic);
   }
   function intelLines() { const A = G.cmdAdapt; return A && A.active ? A.active.map(a => a.txt) : []; }
   API.intelLines = intelLines;
