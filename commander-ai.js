@@ -281,6 +281,10 @@
       out.set(z, [f0 - row * (df || sp), (col - (inRow - 1) / 2) * sp]); }); return Math.ceil(list.length / cols); };
     if (g.arole === 'screen' && form !== 'column') { // skirmish screen: a loose, wide double line
       const L = M.filter(z => z !== g.cmd), cols = Math.max(4, Math.ceil(L.length / 2)); place(L, cols, spBase * 2.2, spBase * 1.75, spBase * 1.3);
+    } else if (g.army && form === 'line') { // army block: shield wall in front, line, rear ranks, all the same width; runners on the flanks
+      const fl = roles.skirm.slice(0, 16), core = roles.shield.concat(roles.line, roles.skirm.slice(16), roles.ram, roles.rear).filter(z => z !== g.cmd), cols = clamp(Math.round(Math.sqrt(core.length * 2.2)), 6, 18);
+      place(core, cols, spBase * 1.6, spBase); const width = cols * spBase;
+      fl.forEach((z, k) => { const side = k % 2 ? 1 : -1, j = Math.floor(k / 2), row = Math.floor(j / 2), file = j % 2; out.set(z, [spBase * (1.6 - row), side * (width / 2 + spBase * (1.3 + file))]); });
     } else if (form === 'column') {
       const core = roles.shield.concat(roles.line, roles.ram, roles.rear); const cols = clamp(Math.round(Math.sqrt(core.length / 3)), 3, 7);
       place(core, cols, -spBase * 1.2, spBase);
