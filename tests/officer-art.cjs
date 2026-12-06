@@ -17,7 +17,7 @@ const root=path.resolve(__dirname,'..');
     // set up, draw each unit type at ranks 9..15 and hash a patch of the canvas
     await page.evaluate(()=>{render=function(){};newGame(false,4242);chooseDoctrine('commander');$('ov').style.display='none';startGame(66,50);G.paused=true;G.gold=1e6;window.__draw=(type,rank,lv)=>{
       const B=G.base;const u=type==='hero'?G.hero:spawnMinion(type,B.x+200,B.y+120);if(type==='hero'){u.level=lv;u.x=B.x+200;u.y=B.y+120;}else{u.rise=0;u.rank=rank;if(rank>=10)applyOfficer(u);}u.face=Math.PI/2;u.anim=0;u.atkAnim=0;u.castT=0;
-      cam.z=3;cam.x=u.x-240;cam.y=u.y-150;ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#303030';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.setTransform(cam.z,0,0,cam.z,-cam.x*cam.z,-cam.y*cam.z);
+      cam.z=3;cam.x=u.x-240;cam.y=u.y-150;ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#303030';ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);ctx.setTransform(cam.z,0,0,cam.z,-cam.x*cam.z,-cam.y*cam.z);
       (type==='hero'?drawHero:drawMinion)(u,1);ctx.setTransform(1,0,0,1,0,0);
       const px=Math.round((u.x-cam.x)*cam.z),py=Math.round((u.y-cam.y)*cam.z);const d=ctx.getImageData(px-70,py-110,140,150).data;let h=2166136261;for(let i=0;i<d.length;i+=4){h=Math.imul(h^d[i]^(d[i+1]<<8)^(d[i+2]<<16),16777619);}if(type!=='hero')u.dead=true;return h>>>0;};});
     return page.evaluate(async()=>{const res=[],check=(ok,l)=>{if(!ok)throw Error('FAILED: '+l);res.push(l);};const A=OFFICER_ART_API;
@@ -28,7 +28,7 @@ const root=path.resolve(__dirname,'..');
       const types=['warrior','mage','archer','runner','colossus','golem'];const dist={};
       for(const t of types){__draw(t,12,1);await new Promise(r=>setTimeout(r,700));const hs=[];for(let r=9;r<=15;r++)hs.push(__draw(t,r,1));dist[t]=new Set(hs).size;
         check(dist[t]===7,`${t}: ranks 9-15 give 7 distinct images (got ${dist[t]})`);}
-      const hh=[];__draw('hero',0,1);await new Promise(r=>setTimeout(r,700));for(const L of [4,5,9,13,17,21,25])hh.push(__draw('hero',0,L));
+      const hh=[];__draw('hero',0,25);await new Promise(r=>setTimeout(r,700));for(const L of [4,5,9,13,17,21,25])hh.push(__draw('hero',0,L));
       check(new Set(hh).size===7,`Necromancer: levels 4,5,9,13,17,21,25 give 7 distinct images (got ${new Set(hh).size})`);
       return res;});};
   try{
