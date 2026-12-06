@@ -71,8 +71,8 @@
     g.restore();
   }
   function glow(u, tier, t) {
-    if (tier < 5 || lowmem() || typeof drawGlow !== 'function') return;
-    const a = tier >= 6 ? .10 + Math.sin(t * 2.2 + u.x) * .03 : .05;
+    if (tier < 6 || lowmem() || typeof drawGlow !== 'function') return;
+    const a = .07 + Math.sin(t * 2.2 + u.x) * .025;
     ctx.globalCompositeOperation = 'lighter'; drawGlow(u.x, u.y - u.r * .6, u.r * (tier >= 6 ? 2.6 : 2.1), 'rgba(255,170,90,' + a.toFixed(2) + ')'); ctx.globalCompositeOperation = 'source-over';
   }
   function motes(u) {
