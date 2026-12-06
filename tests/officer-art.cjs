@@ -24,6 +24,7 @@ const root=path.resolve(__dirname,'..');
       // 1. tier mapping
       check([8,9,10,11,12,13,14,15].map(r=>A.tierOf({utype:'warrior',rank:r})).join()==='0,0,1,2,3,4,5,6','minion rank 8-15 -> tiers 0,0,1,2,3,4,5,6');
       check([1,4,5,8,9,12,13,16,17,20,21,24,25].map(L=>A.tierOf({level:L,utype:undefined})).join()==='0,0,1,1,2,2,3,3,4,4,5,5,6','hero level thresholds 5/9/13/17/21/25 -> tiers 1..6');
+      check(Array.isArray(OFFICER_ART.mage.tip)&&OFFICER_ART.mage.tip.length===6&&OFFICER_ART.mage.tip[0].length===8,'mage sheet carries a baked staff-tip position per tier and heading (glow anchor)');
       // 2. every rank 9..15 draws differently (after the sheets have loaded)
       const types=['warrior','mage','archer','runner','colossus','golem'];const dist={};
       for(const t of types){__draw(t,12,1);await new Promise(r=>setTimeout(r,700));const hs=[];for(let r=9;r<=15;r++)hs.push(__draw(t,r,1));dist[t]=new Set(hs).size;
