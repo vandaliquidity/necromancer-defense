@@ -20,7 +20,7 @@
   const DISORG = API.DISORG = { t: 4, spd: .8, dmg: .85, taken: 1.15 };
   // v5.8.8 Horde Marshal (wave 20+): one army commander directs 3-4 formations (siege column, battle line, flank wing or
   // reserve, skirmish screen). Staged siege: rams batter while the rest hold neat ranks out of range, then the charge.
-  const ARMY = API.ARMY = { start: 20, minPool: 40, four: 22, cap: { line: 150, wing: 70, screen: 30, sappers: 6 }, rams: 2, ramsLate: 3, ramsLateFrom: 24, shield: 8, haul: 10, dogConv: .45,
+  const ARMY = API.ARMY = { start: 20, minPool: 40, four: 22, cap: { line: 150, wing: 70, screen: 30, sappers: 6 }, rams: 2, ramsLate: 3, ramsLateFrom: 24, wallsMore: 16, flankP: .6, shield: 8, haul: 10, dogConv: .45,
     stage: { siege: 40, line: 190, screen: 120, wing: 90, reserve: 250 }, lat: { screen: .5, reserve: -.5 }, deployMax: 40, siegeMax: 30, probeAt: 4, chargeSpd: 1.25, reserveDelay: 6,
     holdCoh: .7, holdSettle: 12, reformAt: .4, reformAfter: 8, holdLoss: .25, siegeFall: .3, siegeAdvMax: 60, marshalHp: 1.5, capMarshalHp: 1.8, subHp: 5 / 7 };
   BOUNTY.marshal = 2.2; BOUNTY.tok.marshal = .6; BOUNTY.relic.marshal = .35;
@@ -443,7 +443,7 @@
     const taken = new Set(), take = (pred, n) => { const out = []; for (const s of inf) { if (out.length >= n) break; if (!taken.has(s) && pred(s)) { taken.add(s); out.push(s); } } return out; };
     const bosses = S.filter(s => s.boss && !FREE_TYPES.has(s.type) && s.sector !== 'GRAVE').sort((a, b) => (PRI[b.type] || 0) - (PRI[a.type] || 0));
     // siege column: rams + Fat Tank shield wall + haulers + sappers
-    const ramsN = plan.wave >= ARMY.ramsLateFrom ? ARMY.ramsLate : ARMY.rams, proto = inf[0];
+    const walls = readDefence().wallN, ramsN = (plan.wave >= ARMY.ramsLateFrom ? ARMY.ramsLate : ARMY.rams) + (walls >= ARMY.wallsMore ? 1 : 0) + (plan.cmd && plan.cmd.adapt && plan.cmd.adapt.includes('siege') ? 1 : 0), proto = inf[0];
     const rams = S.filter(s => s.type === 'boneWhale' && s.sector !== 'GRAVE').slice(0, ramsN);
     while (rams.length < ramsN) { const r = { t: proto.t, type: 'boneWhale', sector: front, x: 0, y: 0, hpMul: proto.hpMul, spdMul: 1, push: 1 }; S.push(r); rams.push(r); }
     const sappers = S.filter(s => s.type === 'sapper' && s.push && s.sector !== 'GRAVE').slice(0, ARMY.cap.sappers);
@@ -504,7 +504,7 @@
     if (M && liveG(M)) sendTo(M, a.axis, def, stageAt(ang, def, ARMY.stage.line));
     if (F.screen && liveG(F.screen)) sendTo(F.screen, a.axis, def, stageAt(ang + ARMY.lat.screen, def, ARMY.stage.screen));
     if (F.wing && liveG(F.wing)) { const alt = [2, -2].map(d => (a.axis + d + 8) % 8).sort((x, y) => def.str[x] - def.str[y]);
-      a.flank = (a.weak >= 0 && secDiff(a.weak, a.axis) >= 2) || Math.random() < .5 ? 1 : 0; a.wingS = a.flank ? (a.weak >= 0 && secDiff(a.weak, a.axis) >= 2 ? a.weak : alt[0]) : a.axis;
+      a.flank = (a.weak >= 0 && secDiff(a.weak, a.axis) >= 2) || Math.random() < ARMY.flankP ? 1 : 0; a.wingS = a.flank ? (a.weak >= 0 && secDiff(a.weak, a.axis) >= 2 ? a.weak : alt[0]) : a.axis;
       F.wing.arole2 = a.flank ? 'flank' : 'reserve'; sendTo(F.wing, a.wingS, def, a.flank ? stageAt(secAng(a.wingS), def, ARMY.stage.wing) : stageAt(ang + ARMY.lat.reserve, def, ARMY.stage.reserve)); }
     const n = Object.values(F).filter(liveG).length; a.n = n;
     lg('deploy', M, { axis: DIRS[a.axis], flank: a.flank, n });
