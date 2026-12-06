@@ -20,14 +20,14 @@ const towerPick=n=>{const ex=PICK[1].filter(t=>towerUnlocked(t));const base=PICK
 function buildDefense(maxT){const b=B(),bx=b.tx+1,by=b.ty+1,n=towersN();const want=towerPick(n);
   if(n<maxT&&G.gold>=tCost(want)){if(powerUsed()+PW[want]>powerCap()){if(G.gold>=tCost('pylon'))tryPlace('pylon',bx,by,3,6);return;}tryPlace(want,bx,by,3,6+n*.25);return;}
   const up=buildings.filter(x=>x.alive&&x.type!=='base'&&x.type!=='wall'&&x.type!=='lantern'&&x.type!=='ramp'&&x.lvl<2&&TOWERS[x.type].up&&TOWERS[x.type].up.length>x.lvl).sort((a,c)=>TOWERS[c.type].cost-TOWERS[a.type].cost)[0];
-  if(up&&(!CAS||up.lvl<1)&&G.gold>upgradeCost(up)+(CAS?200:80)){const pw=x=>Math.round((PW[up.type]||(up.type==='harvester'?1:0))*(1+.5*x));if(up.type==='pylon'||powerUsed()+pw(up.lvl+1)-pw(up.lvl)<=powerCap())upgrade(up);else if(G.gold>=tCost('pylon'))tryPlace('pylon',bx,by,3,6);}}
+  if(up&&(!CAS||(up.lvl<1&&G.wave>=10))&&G.gold>upgradeCost(up)+(CAS?200:80)){const pw=x=>Math.round((PW[up.type]||(up.type==='harvester'?1:0))*(1+.5*x));if(up.type==='pylon'||powerUsed()+pw(up.lvl+1)-pw(up.lvl)<=powerCap())upgrade(up);else if(G.gold>=tCost('pylon'))tryPlace('pylon',bx,by,3,6);}}
 function buildWalls(){if(STYLE!=='fortress'||G.wave<5||G.gold<120)return;const b=B(),cx=b.tx+1,cy=b.ty+1,R=10;let n=0;
   for(let k=0;k<72&&n<6&&G.gold>=60;k++){const a=k/72*6.283;if(Math.abs(Math.sin(a*2))<.12)continue; // four gaps (N,E,S,W-ish) so the horde has lanes
     const tx=Math.round(cx+Math.cos(a)*R),ty=Math.round(cy+Math.sin(a)*R);if(canPlace('wall',tx,ty)){G.gold-=tCost('wall');placeBuilding('wall',tx,ty);n++;}}}
-const res=()=>{if(CAS&&(G.wave<6||R()<.85))return;for(const br of ['army','tower','fort','hero']){const nd=RESEARCH[br].nodes.find(n=>!G.res[n[0]]);if(nd&&research(nd[0]))break;}};
+const res=()=>{if(CAS&&(G.wave<8||R()<.92))return;for(const br of ['army','tower','fort','hero']){const nd=RESEARCH[br].nodes.find(n=>!G.res[n[0]]);if(nd&&research(nd[0]))break;}};
 const LEARN=['raise','hex','spear','focus','frost','meteor','empower','chain','focus','conflux','meteor','tempest','harden','madness','spear','frost','meteor','chain','pact','drain','conflux','plague','raise','mage','sacrifice','legion'];
 const learn=h=>{let g=0;while(h.sp>0&&g++<30){const id=LEARN.find(i=>!canLearn(i));if(!id)break;learnNode(id);}};
-const cast=(id,x,y)=>{if(CAS&&(id==='step'||id==='cata'||R()<.5))return false;let ok=false;try{ok=castAt(id,x,y);}catch(e){}if(ok){T.casts[id]=(T.casts[id]||0)+1;return true;}return false;};
+const cast=(id,x,y)=>{if(CAS&&(id==='step'||id==='cata'||id==='madness'||R()<.6))return false;let ok=false;try{ok=castAt(id,x,y);}catch(e){}if(ok){T.casts[id]=(T.casts[id]||0)+1;return true;}return false;};
 function cluster(h,R,range){let best=null,bn=0;const zs=zombies.filter(z=>z.alive&&!z.hidden&&z.rise<=0&&Math.hypot(z.x-h.x,z.y-h.y)<range);for(let i=0;i<zs.length;i+=Math.max(1,zs.length/40|0)){const c=zs[i];let n=0;for(const z of zs)if(Math.hypot(z.x-c.x,z.y-c.y)<R)n+=z.boss||z.elite?5:1;if(n>bn){bn=n;best=c;}}return best?{x:best.x,y:best.y,n:bn}:null;}
 function bot(){if(G.mode!=='play')return;const b=B(),h=H();
   if(!CAS&&G.counting&&G.nextIn>12&&!G.respite)G.nextIn=Math.min(G.nextIn,22);
@@ -39,7 +39,7 @@ function bot(){if(G.mode!=='play')return;const b=B(),h=H();
   if(wells.length&&harvN<(CAS?1+G.wave/10:2+G.wave/5)&&G.gold>=tCost('harvester')+30&&wells[0].d<1500+G.wave*60){const o=wells[0];if(powerUsed()+1>powerCap()){if(G.gold>=tCost('pylon'))tryPlace('pylon',b.tx+1,b.ty+1,3,6);}
     else if(canPlace('harvester',o.w.tx,o.w.ty)){G.gold-=tCost('harvester');placeBuilding('harvester',o.w.tx,o.w.ty);}}
   else if(!CAS&&G.wave>=6&&G.gold>350){const far=buildings.find(x=>x.alive&&x.type==='harvester'&&Math.hypot(x.x-b.x,x.y-b.y)>650&&!x.guarded);if(far&&powerUsed()+3<=powerCap()){if(tryPlace('pyre',far.tx+1,far.ty+1,2,4))far.guarded=1;}}
-  buildWalls();buildDefense(CAS?6+G.wave*.4:14+G.wave*.6);
+  buildWalls();buildDefense(CAS?4+G.wave*.3:14+G.wave*.6);
   if(!h||h.dead)return;learn(h);
   if(h.hp<h.st.maxHp*(CAS?.2:.35))usePotion('hp');if(!CAS&&h.mana<50)usePotion('mp');
   try{if(!CAS&&nearShop()&&G.gold>260){const it=shopItems.find(s=>!s.it.cons&&h.inv.includes(null)&&G.gold>=s.price+120);if(it)buyItem(it);}}catch(e){}
@@ -61,7 +61,7 @@ function bot(){if(G.mode!=='play')return;const b=B(),h=H();
 function sample(){const W=cur(),bs=G.base;if(bs)W.baseMin=Math.min(W.baseMin,+(bs.hp/bs.maxHp).toFixed(2));let a=0;for(const z of zombies)if(z.alive)a++;W.zMax=Math.max(W.zMax,a);W.tw=towersN();W.walls=count('wall');
   const ms=units.filter(u=>!u.dead&&u.utype!=='hero');W.mins=ms.length;W.mages=ms.filter(u=>u.utype==='mage').length;W.lvl=H().level;
   if(window.CMD_AI){const L=CMD_AI.log;for(;W._li===undefined?(W._li=0,true):false;);}}
-let botAcc=0,botEvery=CAS?1.6:.4,smpAcc=0,logI=0;
+let botAcc=0,botEvery=CAS?2.4:.4,smpAcc=0,logI=0;
 window.__simBot=bot;window.__simSample=sample;window.__simRun=function(steps,maxW){const dt=.05;for(let i=0;i<steps;i++){if(G.mode!=='play')break;update(dt);botAcc+=dt;smpAcc+=dt;if(botAcc>=botEvery){botAcc=0;try{bot();}catch(e){T.botErr=String(e);}}if(smpAcc>=1){smpAcc=0;sample();}
     {const W=cur(),P=G.curPlan;if(P&&P.wave===G.wave){W.recov=P.recovery?P.recovery.reason:0;W.tough=P.cmdTough||0;W.adapt=P.cmd?P.cmd.adapt:[];}}
     if(window.CMD_AI){const L=CMD_AI.log;while(logI<L.length){const e=L[logI++];const W=T.waves[e.w]||cur();W.tactics.push(e.k);}}
