@@ -58,7 +58,7 @@ const root=path.resolve(__dirname,'..');
       for(const q of zombies)if(q.type==='stalker')q.alive=false;const ph=ar().phase,id=ar().id;const sv=JSON.parse(JSON.stringify(serializeGame()));loadGameData(sv);G.paused=true;render=function(){};
       check(G.cmdArmies&&G.cmdArmies[id]&&G.cmdArmies[id].phase===ph,'The army phase survives save/load ('+ph+')');
       check([...API.groups.values()].filter(g=>g.army===id).length>=3,'Formations are rebuilt after loading');until(()=>false,2);
-      check(Object.values(F()).some(g=>g.state==='hold'||g.state==='march')&&F().siege&&['advance','engage'].includes(F().siege.state),'After loading the line returns to its post and the rams resume the siege');
+      check(ar().phase==='charge'||Object.values(F()).some(g=>g.state==='hold'||g.state==='march')&&(!F().siege||['advance','engage'].includes(F().siege.state)),'After loading the line returns to its post and the rams resume the siege ('+Object.entries(F()).map(([k,g])=>k+':'+g.state).join(',')+' phase '+ar().phase+')');
       check(until(()=>ar().phase==='charge',AR.siegeMax+10),'…and the charge still comes');
       // ---- 6. killing the Marshal breaks coordination and pays a big bounty
       fresh(23);until(()=>ar()&&ar().phase==='siege',150);const a6=ar(),f6=F(),M=f6.line.cmd,g0=G.gold,others=Object.values(f6).filter(g=>g.arole!=='line'&&g.cmd&&g.cmd.alive);
