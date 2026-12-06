@@ -1165,7 +1165,7 @@ function updateVision(){VIS.fill(0);for(const u of units)if(!u.dead)reveal(u.x,u
 function update(dt){
   G.time+=dt;flowTick563();
   hashClear(zh);hashClear(uh);for(const z of zombies)if(z.alive)hashAdd(zh,z);for(const u of units)if(!u.dead)hashAdd(uh,u);
-  updateWaves(dt);if(G.won&&G.victoryShown&&!G.endless)return;v5PreBuild();
+  updateWaves(dt);if(!ACT2&&G.act!==2&&G.won&&G.victoryShown&&!G.endless)return;v5PreBuild();
   for(const b of buildings.slice())if(b.alive)updateBuilding(b,dt);
   v5PostBuild();for(const u of units.slice())updateUnit(u,dt);v5Tick(dt);
   for(let i=0;i<zombies.length;i++){const z=zombies[i];if(!z.alive)continue;if(z.burn>0){z.burn-=dt;z.burnT=(z.burnT||0)-dt;if(z.burnT<=0){z.burnT=.5;hurtZ(z,z.burnD||3,'tower');if(Math.random()<.5)part(z.x,z.y,0,-30,.4,'rgba(140,255,90,1)',2.5,true);}if(!z.alive)continue;}updateZombie(z,dt);}
@@ -1545,7 +1545,7 @@ function leftClick(sx,sy,shift){const w=screenToWorld(sx,sy);
 cvs.addEventListener('contextmenu',e=>e.preventDefault());
 cvs.addEventListener('pointerdown',e=>{input.mx=e.clientX;input.my=e.clientY;input.edge=e.pointerType==='mouse';
   if(e.button===1||(e.button===0&&input.keys[' '])){input.mid={x:e.clientX,y:e.clientY,cx:cam.x,cy:cam.y};e.preventDefault();return;}
-  if(e.button===2){rightClick(e.clientX,e.clientY);return;}
+  if(e.button===2){rightClick(e.clientX,e.clientY,e.shiftKey);return;}
   if(e.button===0){input.down={x:e.clientX,y:e.clientY,type:e.pointerType,shift:e.shiftKey,cx:cam.x,cy:cam.y};input.moved=false;}});
 addEventListener('pointermove',e=>{input.mx=e.clientX;input.my=e.clientY;if(e.pointerType==='mouse')input.edge=true;
   if(input.mid){cam.x=input.mid.cx-(e.clientX-input.mid.x)/cam.z;cam.y=input.mid.cy-(e.clientY-input.mid.y)/cam.z;clampCam();return;}
@@ -1585,7 +1585,7 @@ function updateCamera(dt){const sp=760/cam.z*dt;const K=input.keys;
   clampCam();if(G.shake>0)G.shake=Math.max(0,G.shake-dt*12);}
 // minimap interaction
 let miniDrag=false;function miniGo(e){const r=mini.getBoundingClientRect();const x=(e.clientX-r.left)/r.width*WPX,y=(e.clientY-r.top)/r.height*HPX;centerOn(x,y);}
-mini.addEventListener('pointerdown',e=>{if(e.button===2){const r=mini.getBoundingClientRect();const x=(e.clientX-r.left)/r.width*WPX,y=(e.clientY-r.top)/r.height*HPX;if(G.sel.length){issueOrder(G.sel,'move',x,y);}return;}miniDrag=true;miniGo(e);e.stopPropagation();});
+mini.addEventListener('pointerdown',e=>{if(e.button===2){const r=mini.getBoundingClientRect();const x=(e.clientX-r.left)/r.width*WPX,y=(e.clientY-r.top)/r.height*HPX;if(G.sel.length){issueOrder(G.sel,'move',x,y,null,e.shiftKey);}return;}miniDrag=true;miniGo(e);e.stopPropagation();});
 mini.addEventListener('contextmenu',e=>e.preventDefault());addEventListener('pointermove',e=>{if(miniDrag)miniGo(e);});addEventListener('pointerup',()=>miniDrag=false);
 
 // ================= HUD =================
@@ -4160,4 +4160,4 @@ findPath=function(sx,sy,gx,gy){const s=tileAt(sx,sy),g=tileAt(clamp(gx,1,WPX-1),
   return out;};
 if(typeof __game!=='undefined'){__game.findPath562=_findPath562;}
 </script>
-<script src="wall-ramps.js"></script><script src="siege-campaign.js"></script><script src="engine-art.js"></script><script src="assets/baked/manifest.js?v=5.8.8"></script><script src="baked-art.js?v=5.8.8"></script><script src="baked-ground.js?v=5.8.8"></script><script src="spell-fx.js?v=5.8.8"></script><script src="mage-cap.js?v=5.8.8"></script><script src="assets/baked2/manifest.js?v=5.8.8"></script><script src="baked-siege.js?v=5.8.8"></script><script src="commander-ai.js?v=5.8.8"></script><script src="boss-push.js?v=5.8.8"></script><script src="officer-tactics.js"></script><script src="assets/soul-cart/manifest.js"></script><script src="soul-cart.js"></script><script src="battle-feedback.js"></script><script src="early-game.js?v=5.8.8"></script><script src="assets/officers/manifest.js?v=5.8.8"></script><script src="officer-art.js?v=5.8.8"></script></body></html>
+<script src="wall-ramps.js"></script><script src="siege-campaign.js?v=redgate-1"></script><script src="engine-art.js"></script><script src="assets/baked/manifest.js?v=5.8.8"></script><script src="baked-art.js?v=5.8.8"></script><script src="baked-ground.js?v=5.8.8"></script><script src="spell-fx.js?v=5.8.8"></script><script src="mage-cap.js?v=5.8.8"></script><script src="assets/baked2/manifest.js?v=5.8.8"></script><script src="baked-siege.js?v=5.8.8"></script><script src="commander-ai.js?v=5.8.8"></script><script src="boss-push.js?v=5.8.8"></script><script src="officer-tactics.js"></script><script src="assets/soul-cart/manifest.js"></script><script src="soul-cart.js"></script><script src="battle-feedback.js"></script><script src="early-game.js?v=5.8.8"></script><script src="assets/officers/manifest.js?v=5.8.8"></script><script src="officer-art.js?v=5.8.8"></script><script src="stronghold-art.js?v=redgate-1"></script><script src="planned-orders.js?v=redgate-1"></script><script src="campaign-map.js?v=redgate-1"></script><script src="main-menu.js?v=redgate-1"></script></body></html>

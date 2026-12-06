@@ -10,7 +10,7 @@ const {chromium}=require('playwright');
    newGame(false,73021);chooseDoctrine('commander');startGame(20,65);G.paused=true;
    const api=__game.siege,passed=[],check=(ok,label)=>{if(!ok)throw Error(label);passed.push(label);};
    check(api.REGIONS.length===4&&new Set(api.REGIONS.map(r=>r.color)).size===4,'Four regions have distinct scenery and ground palettes');
-   const reserve=G.siege.reserve,c=api.dispatchCaravan();
+   api.engageStronghold();const reserve=G.siege.reserve,c=api.dispatchCaravan();
    check(c&&c.escorts.length===4&&G.siege.reserve===reserve-10,'A wagon and four escorts use ten existing reserve troops');
    check(c.route.length>=2&&c.route.at(-1)[0]===G.siege.gate.x-(G.siege.gate.size/2+3)*T,'Supply route ends at the fortress approach');
    check(zombies.filter(z=>z.alive&&!z.siegeStructure).length<=api.LIMITS.enemies&&!c.wagon.boss,'Caravans respect the enemy cap and are not loot bosses');

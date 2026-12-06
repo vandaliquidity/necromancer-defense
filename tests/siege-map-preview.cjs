@@ -21,7 +21,7 @@ const {chromium}=require('playwright');
   });
   fs.writeFileSync(path.resolve(__dirname,'../act2-regions-preview.png'),Buffer.from(image,'base64'));
   await page.evaluate(()=>{
-   const c=__game.siege.dispatchCaravan(),w=c.wagon;
+   __game.siege.engageStronghold();const c=__game.siege.dispatchCaravan(),w=c.wagon;
    G.hero.x=w.x-180;G.hero.y=w.y+160;
    // Reveal the live convoy for review; no fog bypass or altered unit count.
    updateVision();centerOn(w.x+80,w.y+40);G.bannerT=0;$('banner').style.opacity=0;
