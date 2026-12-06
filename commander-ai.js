@@ -691,7 +691,7 @@
   API.pathKind = g => g.arole ? (g.charge ? 'charge' : g.arole === 'siege' ? 'siege' : g.arole === 'screen' ? 'screen' : g.arole === 'wing' && g.arole2 === 'flank' ? 'flank' : 'main') : g.role === 'feint' ? 'feint' : g.tactics.includes('pincer') ? 'pincer' : g.tactics.includes('flank') ? 'flank' : g.herald ? 'herald' : 'main';
   function pathPoints(g) { const c = g.cmd, B = G.base; if (!c || !B) return null; const pts = [[c.x, c.y]]; let lx = c.x, ly = c.y;
     if ((g.state === 'march' || g.state === 'retreat') && g.route) { for (let i = g.ri; i < g.route.length && pts.length < 60; i++) { const p = g.route[i]; if (Math.hypot(p.x - lx, p.y - ly) >= 48 || i === g.route.length - 1) { pts.push([p.x, p.y]); lx = p.x; ly = p.y; } } }
-    if (g.state === 'retreat') return pts.length > 1 ? pts : null;
+    if (g.state === 'retreat' || (g.army && g.state === 'march')) return pts.length > 1 ? pts : null; // army formations: the arrow ends at their post
     const tg = g.state === 'advance' && g.target ? g.target : null; let ex, ey;
     if (tg) { ex = tg.x; ey = tg.y; } else { const dx = B.x - lx, dy = B.y - ly, d = Math.hypot(dx, dy) || 1, k = Math.min(.55, 260 / d + .2); ex = lx + dx * k; ey = ly + dy * k; }
     if (Math.hypot(ex - lx, ey - ly) > 30) pts.push([ex, ey]); return pts.length > 1 ? pts : null; }
