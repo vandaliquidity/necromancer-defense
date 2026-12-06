@@ -34,6 +34,7 @@ function bot(){if(G.mode!=='play')return;const b=B(),h=H();
   if(!CAS&&G.respite&&G.nextIn>40)G.nextIn=40;
   if(CAS&&G.respite&&G.nextIn>60)G.nextIn=60;
   res();
+  if(window.EARLY&&b&&b.hp<b.maxHp*(CAS?.55:.7))EARLY.repair();
   const wells=G.wells.map((w,i)=>({w,i,d:Math.hypot(w.x-b.x,w.y-b.y)})).filter(o=>o.w.amt>0&&!buildings.some(x=>x.alive&&x.type==='harvester'&&x.wi===o.i)).sort((a,c)=>a.d-c.d);
   const harvN=buildings.filter(x=>x.alive&&x.type==='harvester'&&G.wells[x.wi]&&G.wells[x.wi].amt>0).length;
   if(wells.length&&harvN<(CAS?1+G.wave/10:2+G.wave/5)&&G.gold>=tCost('harvester')+30&&wells[0].d<1500+G.wave*60){const o=wells[0];if(powerUsed()+1>powerCap()){if(G.gold>=tCost('pylon'))tryPlace('pylon',b.tx+1,b.ty+1,3,6);}
