@@ -575,7 +575,7 @@
   function ensureUI() {
     if (document.getElementById('cmdIntel') && document.getElementById('cmdIntelC')) return; if (document.getElementById('cmdIntel')) { const ic = document.createElement('div'); ic.id = 'cmdIntelC'; document.body.appendChild(ic); return; }
     const st = document.createElement('style');
-    st.textContent = '#cmdIntelC{position:fixed;left:50%;top:31%;transform:translateX(-50%);font:bold 16px Georgia,serif;letter-spacing:.03em;color:#ffcf8a;text-shadow:0 2px 4px #000,0 0 12px rgba(0,0,0,.9);pointer-events:none;opacity:0;transition:opacity .6s;z-index:30;white-space:nowrap;padding:4px 14px;background:radial-gradient(ellipse at center,rgba(10,5,4,.5),rgba(10,5,4,0) 70%)}#cmdIntelC b{color:#ff9a6a}' +
+    st.textContent = '#cmdIntelC{position:fixed;left:50%;top:35%;transform:translateX(-50%);font:bold 16px Georgia,serif;letter-spacing:.03em;color:#ffcf8a;text-shadow:0 2px 4px #000,0 0 12px rgba(0,0,0,.9);pointer-events:none;opacity:0;transition:opacity .6s;z-index:30;white-space:nowrap;padding:4px 14px;background:radial-gradient(ellipse at center,rgba(10,5,4,.5),rgba(10,5,4,0) 70%)}#cmdIntelC b{color:#ff9a6a}' +
       '#cmdBark{position:fixed;left:50%;top:132px;transform:translateX(-50%);font:bold 15px Georgia,serif;letter-spacing:.03em;text-shadow:0 2px 4px #000,0 0 10px rgba(0,0,0,.8);pointer-events:none;opacity:0;transition:opacity .35s;z-index:30;white-space:nowrap}' +
       '#cmdIntel{position:fixed;right:8px;top:64px;max-width:540px;text-align:right;font:11px/1.35 sans-serif;color:#e8c9a0;background:rgba(14,8,10,.62);border:1px solid rgba(255,120,80,.25);border-radius:4px;padding:3px 7px;pointer-events:none;z-index:20;display:none}' +
       '#cmdIntel b{color:#ff9a6a}';
