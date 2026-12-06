@@ -90,3 +90,7 @@ Overrides `sprBld`, `drawNec54`, `drawDT54` and the build-bar icons. Turret head
 `python tools/baker/soul_cart.py` renders `assets/soul-cart/`: a skeletal horse with four gait frames in eight headings, a funeral bier with rib-crown arches, eight independently mounted boss-head families and a compact wreck. The runtime adds the actual collected trophies and bounded soul wisps. The complete atlas set decodes to less than 8 MiB. `BAKE_JOBS` defaults to three to bound offline memory use.
 
 The tracer supports Windows binary stdout. On Windows without gcc, an optional repository-local Zig compiler can live at `tools/baker/.bin/zigpkg/ziglang/zig.exe`; install it with `python -m pip install --target tools/baker/.bin/zigpkg ziglang`. Compiler files and binaries remain ignored. Linux/gcc remains supported.
+
+### Editable 3D export
+
+`python tools/baker/export_soul_cart.py` converts the authored Reliquary primitives into `models/soul-cart/reliquary.glb`, a static OBJ/MTL bundle and a self-contained WebGL preview. The GLB includes separate horse/cart meshes, all eight trophy families, three attachment sockets, PBR materials and a morph-target procession loop. No compiler or Blender installation is required. See `models/soul-cart/README.md` for units, editing notes and validation.

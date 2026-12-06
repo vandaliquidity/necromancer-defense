@@ -1,0 +1,27 @@
+{
+  "format": "glTF 2.0 / GLB",
+  "units": "metres",
+  "upAxis": "Y",
+  "sourceScale": 0.02,
+  "meshCount": 10,
+  "materials": 16,
+  "triangles": 23988,
+  "vertices": 20047,
+  "glbBytes": 2267408,
+  "animation": "Procession_Walk, 1.2 seconds, morph targets; no skeletal rig",
+  "trophyFamilies": [
+    "abomination",
+    "plagueMother",
+    "gravelord",
+    "stalker",
+    "rotKing",
+    "leviathan",
+    "alphaHound",
+    "bruteMini"
+  ],
+  "defaultTrophies": [
+    "abomination",
+    "plagueMother",
+    "gravelord"
+  ]
+}
