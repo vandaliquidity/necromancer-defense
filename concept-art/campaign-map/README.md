@@ -7,6 +7,14 @@ Generated with the built-in `image_gen.imagegen` tool, December 2026. Original P
 
 Only format/compression conversion was applied to the generated PNGs. No gameplay geography or collision is inferred from the artwork. The campaign image is an overview, not the individual battlefield terrain.
 
+## In-game review captures
+
+- [Main menu and autonomous combat](../../menu-preview.png)
+- [Interactive campaign route](../../campaign-map-preview.png)
+- [The Butcher's defended standard](../../flag-court-preview.png)
+
+These captures use the actual browser renderer. The flag court capture positions the hero near the objective and pauses the battle to inspect the buildings and standard. The four rendered stronghold building families retain about 727 KiB of cropped sprite pixels in this scene.
+
 ## Campaign prompt (verbatim)
 
 Create a production dark fantasy strategy-game CAMPAIGN MAP BACKGROUND, one single landscape image, as wide panoramic as possible, approximately 3:1 aspect. NO words, NO lettering, NO UI, NO icons, NO symbols floating above terrain, NO circles, NO frames, NO game pieces. The artwork itself must have serious, mature, high fidelity art direction: realistic weathered landscape, gritty painterly matte painting, subdued ash grey, umber, dead moss and tarnished bronze, cloudy dusk and local ember lights, detailed stone masonry, erosion, barren woodland and corpse marshes. NOT cartoon, NOT cute, NOT low-poly, NOT bright mobile-game board, NOT flat vector. Viewed from very high oblique aerial perspective so it reads as a geographical theatre of war rather than a close landscape. There are SIX main enemy strongholds connected by a winding old military road, with distinct ruined settlements and terrain between them. IMPORTANT layout relative to full rectangular image: 1. a brutal gate fortress with rust-red war standards at x10% y75%; 2. a layered boneworks keep on cliffs at x25% y39%; 3. a sprawling cemetery citadel at x42% y68%; 4. a half-hidden haunted watch fortress at x58% y32%; 5. a charred cathedral fortress at x76% y55%; 6. the largest and most threatening Undead King's black stone citadel in a mountain pass at x89% y23%. Keep these six landmarks distinct and approximately at the requested positions, and give each surrounding ground space for later UI labels. A winding river and fractured rocky ridges divide the regions. The army's implied route travels from the first fortress in the southwest toward the King's citadel in the northeast. Buildings should feel architecturally believable and scarred by sieges, with broken curtains, trenches, bone palisades and small watchtowers. Light haze creates depth but preserves clear fortress silhouettes. The terrain is the focus, no giant characters. Original game art suitable for Necromancer Defense. Deliver a finished atmospheric raster background, not a screenshot or a UI mockup.
