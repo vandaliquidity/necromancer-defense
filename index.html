@@ -499,7 +499,7 @@ const G={};
 let zombies,units,buildings,projs,parts,texts,corpses,chests,gitems,lairs,cracks,rings,marks;
 function resetState(){
   clouds=[];zaps=[];Object.assign(G,{_mc:{},doc:null,res:{},souls:0,soulF:0,respite:false,unl:{},shopTier:0,mode:'intro',paused:false,speed:1,gold:0,goldF:0,wave:0,counting:false,nextIn:0,plan:null,emitters:[],time:0,kills:0,base:null,hero:null,endless:false,won:false,
-    flowDirty:true,lowBaseWarn:false,sel:[],selB:null,selE:null,build:null,amove:false,fogDirty:true,raids:0,bannerT:0,lairsSpawned:0,victoryShown:false,maxWave:30});
+    flowDirty:true,lowBaseWarn:false,sel:[],selB:null,selE:null,build:null,amove:false,fogDirty:true,raids:0,bannerT:0,lairsSpawned:0,victoryShown:false,act1KingDefeated:false,maxWave:30});
   zombies=[];units=[];buildings=[];projs=[];parts=[];texts=[];corpses=[];chests=[];gitems=[];lairs=[];cracks=[];rings=[];marks=[];
   bAt.fill(null);
 }
@@ -871,7 +871,7 @@ function hurtP(e,amt){if(e.dead||e.alive===false)return;let eff=amt;if(e.kind===
 function killU(u){u.dead=true;burst(u.x,u.y,20,'rgba(230,220,200,1)',100,.8,2.5);
   if(u.utype==='hero'){sfx('death');u.respawnT=6+u.level*1.2;u.hp=0;banner('The Necromancer has fallen!<small>Respawning at your Necropolis…</small>','#ff6a5a');for(const m of units)if(m!==u&&!m.dead&&m.order.type==='follow')m.order={type:'guard',x:m.x,y:m.y};G.sel=G.sel.filter(s=>s!==u);}
   else{units.splice(units.indexOf(u),1);G.sel=G.sel.filter(s=>s!==u);}}
-function killZ(z,src){z.alive=false;G.kills++;sfx('zdeath',z.x,z.y,.6);
+function killZ(z,src){if(z.alive&&z.type==='rotKing'&&!ACT2&&G.act!==2&&G.wave>=G.maxWave&&!G.endless)G.act1KingDefeated=true;z.alive=false;G.kills++;sfx('zdeath',z.x,z.y,.6);
   G.soulF+=(z.boss?12:z.elite?25:.12)*(src==='tower'?M('tsoul'):(src==='hero'||src==='minion')?M('usoul'):1);if(G.soulF>=1){const k=Math.floor(G.soulF);G.souls+=k;G.soulF-=k;}
   if(G.armyUntil>G.time&&G.armyL>=2&&!z.boss&&!z.elite&&Math.random()<.18){let near=false;hashQuery(uh,z.x,z.y,160,u=>{if(!near&&u.utype!=='hero'&&!u.dead&&dist(u.x,u.y,z.x,z.y)<150)near=true;});if(near){const t=spawnThrall(z.x,z.y,null);if(t){t.x=z.x;t.y=z.y;t.life=20;}}}
   if(src==='minion'&&M('syn'))for(const b of buildings)if(b.type!=='wall'&&b.type!=='base'&&Math.abs(b.x-z.x)<260&&Math.abs(b.y-z.y)<260)b.emp=4;
@@ -1020,6 +1020,7 @@ const ZCAP=520,SPAWN_R=1400;
 // v2: big map — edge spawns are pulled in along the sector ray to a ring around the base so travel time stays reasonable
 function pullSpawn(x,y){const b=G.base;if(!b)return{x,y};const dx=x-b.x,dy=y-b.y,d=Math.hypot(dx,dy)||1,k=Math.min(1,SPAWN_R/d);return{x:clamp(b.x+dx*k,16,WPX-16),y:clamp(b.y+dy*k,16,HPX-16)};}
 function updateWaves(dt){
+  if(act1FinalBossDefeated()&&!G.victoryShown){G.counting=false;G.emitters=[];cracks=[];G.respite=false;victory();return;}
   if(G.counting){if(!(G.respite&&researchOpen()))G.nextIn-=dt;if(G.nextIn<=0)startWave();}
   let alive=0;for(const z of zombies)if(z.alive)alive++;
   for(const e of G.emitters){e.age+=dt;if(alive<ZCAP)e.t+=dt;const S=e.plan.spawns;while(e.i<S.length&&S[e.i].t<=e.t&&alive<ZCAP){const s=S[e.i++];
@@ -1164,7 +1165,7 @@ function updateVision(){VIS.fill(0);for(const u of units)if(!u.dead)reveal(u.x,u
 function update(dt){
   G.time+=dt;flowTick563();
   hashClear(zh);hashClear(uh);for(const z of zombies)if(z.alive)hashAdd(zh,z);for(const u of units)if(!u.dead)hashAdd(uh,u);
-  updateWaves(dt);v5PreBuild();
+  updateWaves(dt);if(G.won&&G.victoryShown&&!G.endless)return;v5PreBuild();
   for(const b of buildings.slice())if(b.alive)updateBuilding(b,dt);
   v5PostBuild();for(const u of units.slice())updateUnit(u,dt);v5Tick(dt);
   for(let i=0;i<zombies.length;i++){const z=zombies[i];if(!z.alive)continue;if(z.burn>0){z.burn-=dt;z.burnT=(z.burnT||0)-dt;if(z.burnT<=0){z.burnT=.5;hurtZ(z,z.burnD||3,'tower');if(Math.random()<.5)part(z.x,z.y,0,-30,.4,'rgba(140,255,90,1)',2.5,true);}if(!z.alive)continue;}updateZombie(z,dt);}
@@ -1190,7 +1191,18 @@ function update(dt){
   groanT-=dt;if(groanT<=0){groanT=.5+Math.random()*.8;const cx=cam.x+VW/cam.z/2,cy=cam.y+VH/cam.z/2;let n=0,best=null;for(const z of zombies){if(z.vis&&!z.elite&&Math.abs(z.x-cx)<VW/cam.z/2&&Math.abs(z.y-cy)<VH/cam.z/2){n++;if(!best||Math.random()<.1)best=z;}}if(best&&Math.random()<Math.min(.9,.25+n/40))sfx('groan',best.x,best.y,Math.min(1,.4+n/60));}
 }
 function gameOver(){if(G.mode!=='play')return;G.mode='over';recordScore(false);setTimeout(()=>showOverlay('over'),900);}
-function victory(){G.victoryShown=true;G.won=true;recordScore(true);showOverlay('win');}
+function act1FinalBossDefeated(){
+  if(ACT2||G.act===2||G.endless||G.wave<G.maxWave||G.mode!=='play'||!G.base?.alive)return false;
+  if(G.act1KingDefeated)return true;
+  // Recover pre-fix saves: a completed final-wave plan proves the King spawned;
+  // no living King then proves his death even if his corpse expired or was consumed.
+  const finalPlan=G.curPlan?.wave>=G.maxWave&&G.curPlan.spawns?.some(s=>s.type==='rotKing');
+  const corpse=corpses.some(c=>c.zt==='rotKing'||c.snap?.type==='rotKing');
+  const bound=units.some(u=>u.utype==='rboss'&&u.srcType==='rotKing')||G.reliquary?.heads?.some(h=>h.key==='rotKing'&&h.count>0);
+  if(!G.emitters.length&&!cracks.some(c=>!c.done&&c.s?.type==='rotKing')&&!zombies.some(z=>z.alive&&z.type==='rotKing')&&(finalPlan||corpse||bound)){G.act1KingDefeated=true;return true;}
+  return false;
+}
+function victory(){if(G.victoryShown)return;G.victoryShown=true;G.won=true;G.paused=true;$('pauseBtn').textContent='▶';recordScore(true);showOverlay('win');}
 // ================= RENDER =================
 const cvs=$('c');let ctx=cvs.getContext('2d');let VW=0,VH=0;
 function resize(){VW=cvs.width=innerWidth;VH=cvs.height=innerHeight;}
@@ -1712,7 +1724,7 @@ function showOverlay(kind){const o=$('ov');o.style.display='flex';
   else if(kind==='win')o.innerHTML=`<div class="box panel" style="text-align:center"><h1>VICTORY</h1><div class="sub">You held back 30 waves of the outbreak! ${G.kills} undead destroyed · hero level ${G.hero.level}</div>${lastScoreHTML()}${scoreBoardHTML()}<div class="cta"><button class="btn" id="endBtn">Continue (Endless)</button><button class="btn" id="goBtn">New Game</button></div></div>`;
   $('goBtn').onclick=()=>{if(kind==='intro'){const c=$('tutChk');__tutWant=c?c.checked:null;showOverlay('doctrine');return;}else if(kind==='howto'){showOverlay('intro');return;}else if(kind==='help'){o.style.display='none';togglePause();}else newGame(false);};
   const hw=$('howBtnT');if(hw)hw.onclick=()=>showOverlay('howto');const lb=$('loadBtnT');if(lb)lb.onclick=()=>openMenu();const hb=$('hsBtnT');if(hb)hb.onclick=()=>showOverlay('scores');const bb=$('backBtn');if(bb)bb.onclick=()=>showOverlay('intro');
-  const eb=$('endBtn');if(eb)eb.onclick=()=>{G.endless=true;o.style.display='none';G.counting=true;G.nextIn=20;};}
+  const eb=$('endBtn');if(eb)eb.onclick=()=>{G.endless=true;o.style.display='none';G.paused=false;$('pauseBtn').textContent='⏸';G.counting=true;G.nextIn=20;};}
 
 // ================= GAME FLOW =================
 function newGame(intro=true,mseed){resetState();explored.fill(0);G.mseed=mseed!=null?mseed:(Math.random()*2**31)|0;withSeed(G.mseed,()=>{genMap();renderTerrain();});G.seed=(Math.random()*1e6)|0;G.fogDirty=true;cam.z=1;centerOn(WPX/2,HPX/2);
@@ -1783,7 +1795,8 @@ function loadGameData(d){if(!d||d.v!==SAVE_VER||!d.L)throw new Error('Not a vali
   itemUid=d.itemUid||itemUid;if(d.audio){AU.mv=d.audio.mv;AU.sv=d.audio.sv;AU.muted=d.audio.muted;try{$('mvol').value=AU.mv*100;$('svol').value=AU.sv*100;setVolumes();saveAudio();}catch(e){}}
   if(G.hero){const hp=G.hero.hp,mp=G.hero.mana;recalcHero();G.hero.hp=hp;G.hero.mana=mp;}
   computeFlow();updateVision();if(G.hero)setSel([G.hero]);cam.z=d.cam.z;cam.x=d.cam.x;cam.y=d.cam.y;clampCam();
-  $('pauseBtn').textContent='⏸';banner(`Game loaded<small>Wave ${G.wave} · ${DOCTRINES[G.doc]?DOCTRINES[G.doc].name:''}</small>`,'#9fe36d',2.5);}
+  $('pauseBtn').textContent='⏸';banner(`Game loaded<small>Wave ${G.wave} · ${DOCTRINES[G.doc]?DOCTRINES[G.doc].name:''}</small>`,'#9fe36d',2.5);
+  if(G.won&&!G.endless&&!ACT2&&G.act!==2){G.victoryShown=true;G.paused=true;$('pauseBtn').textContent='▶';showOverlay('win');}}
 const SKEY=s=>'necroSave_'+s;
 function saveGame(slot,name){if(G.mode!=='play'&&G.mode!=='paused')return false;const d=serializeGame();d.meta.name=name||(slot==='auto'?'Autosave':slot==='quick'?'Quick save':'Slot '+slot);
   try{localStorage.setItem(SKEY(slot),JSON.stringify(d));if(slot!=='auto')toast(`💾 Saved: ${d.meta.name} (wave ${d.meta.wave})`,'#9fe36d');return true;}catch(e){toast('Save failed: '+e.message+' — use Export instead','#f66');return false;}}

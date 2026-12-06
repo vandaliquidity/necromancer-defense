@@ -141,6 +141,8 @@ The concept and exact image-generation prompt are in `concept-art/soul-cart/`. T
 
 ### Army support and sustained play
 
+Act I victory is tied to defeating the Rot King on the final campaign wave. The next update cancels remaining timed spawns and opens the paused victory screen, without requiring stray enemies or other escorts to be hunted down. King defeat is saved explicitly. Older completed final-wave saves can recover from their exhausted wave plan and missing living King, or a remaining King corpse/bound soul. Reloading a winning save restores the victory choices. Endless explicitly resumes play, and Act II keeps its separate general-and-throne objective.
+
 The cart has a base aura independent of its three trophy slots: 0.4% maximum health restored each second (including during combat) and +4% attack damage to nearby allied units. Siege cannons receive the damage bonus; machines still require repairs. Each boss absorption awards 100 XP, displayed in a progress bar in the cart card and Reliquary panel. The first level needs 150 XP and each subsequent threshold increases by 50. Level nine caps the base aura at 0.8% healing/second and +10% damage. Cart health starts at 2,400 with 12 armour and gains 350 per level, to 5,200. XP derives from saved absorption counts, so existing trophies receive their earned progression without a repeatable migration award. Upgrading existing saves and absorbing new souls preserve current health percentage. Trophy effects add to the base aura.
 
 Revival and absorption share a 60/50/40/30/25-second cooldown at Necromancer levels 5/10/15/20/25, before research modifiers. The mana requirement is unchanged.
