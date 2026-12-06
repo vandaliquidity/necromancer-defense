@@ -18,6 +18,12 @@
   const BOUNTY = API.BOUNTY = { gold0: 30, goldW: 5, soul0: 3, soulW: .3, boss: 1.5, captain: 1, feint: .5, herald: .6, tok: { boss: .35, captain: .2, feint: 0, herald: .1, pity: 4 }, relic: { boss: .2, captain: .08, herald: .03, feint: .03 } };
   // v5.8.6 disorganised: when the commander falls its troops lose the commanded buff and for a few seconds move/hit worse and take more damage
   const DISORG = API.DISORG = { t: 4, spd: .8, dmg: .85, taken: 1.15 };
+  // v5.8.8 Horde Marshal (wave 20+): one army commander directs 3-4 formations (siege column, battle line, flank wing or
+  // reserve, skirmish screen). Staged siege: rams batter while the rest hold neat ranks out of range, then the charge.
+  const ARMY = API.ARMY = { start: 20, minPool: 40, four: 22, cap: { line: 150, wing: 70, screen: 30, sappers: 6 }, rams: 2, ramsLate: 3, ramsLateFrom: 24, wallsMore: 16, flankP: .6, shield: 8, haul: 10, dogConv: .45,
+    stage: { siege: 40, line: 190, screen: 120, wing: 90, reserve: 250 }, lat: { screen: .5, reserve: -.5 }, deployMax: 40, siegeMax: 30, probeAt: 4, chargeSpd: 1.25, reserveDelay: 6,
+    holdCoh: .7, holdSettle: 16, reformAt: .4, reformAfter: 8, holdLoss: .25, siegeFall: .3, siegeAdvMax: 60, marshalHp: 1.5, capMarshalHp: 1.8, subHp: 5 / 7 };
+  BOUNTY.marshal = 2.2; BOUNTY.tok.marshal = .6; BOUNTY.relic.marshal = .35;
   const SPLASH = new Set(['obelisk', 'pyre', 'catapult', 'cauldron', 'lich', 'mortar', 'bell', 'base']);
   const SINGLE = new Set(['spike', 'soulLance', 'sniper', 'outpost']);
   const FREE_TYPES = new Set(['lanternEater', 'hound', 'sapper', 'burrower', 'shroud', 'leviathan', 'stalker', 'alphaHound', 'pit']);
@@ -43,7 +49,7 @@
   // ---------------- defence reading ----------------
   function towerDps(b) { const r = bStat(b, 'rate') || 1, d = bStat(b, 'dmg') || 0; return d / Math.max(.2, r) * (SPLASH.has(b.type) ? 1.5 : 1); }
   function readDefence() {
-    const B = G.base; const out = { str: new Float64Array(8), rdef: new Float64Array(8).fill(360), walls: new Int32Array(8), wallN: 0, splashW: 0, singleW: 0 };
+    const B = G.base; const out = { str: new Float64Array(8), rdef: new Float64Array(8).fill(360), walls: new Int32Array(8), wallN: 0, splashW: 0, singleW: 0, tw: [] };
     if (!B) return out;
     const tw = [];
     for (const b of buildings) { if (!b.alive || b.siegeEnemy) continue;
@@ -55,7 +61,7 @@
       for (let d = 120; d <= 980; d += 70) { const px = B.x + ux * d, py = B.y + uy * d; let cov = 0;
         for (const t of tw) { const dx = px - t.x, dy = py - t.y; if (dx * dx + dy * dy < t.R * t.R) cov += t.dps; }
         if (cov > 0) { out.str[s] += cov * (d < 520 ? 1 : .5); out.rdef[s] = Math.max(out.rdef[s], d + 70); } } }
-    return out;
+    out.tw = tw; return out;
   }
   // ---------------- adaptation profile ----------------
   function finishWaveStats() {
@@ -176,6 +182,7 @@
     const cnt = {}; S.forEach(s => { if (s.sector !== 'GRAVE') cnt[s.sector] = (cnt[s.sector] || 0) + 1; }); const en = S.filter(s => s.sector !== 'GRAVE').length;
     plan.warnings = Object.entries(cnt).map(([sector, n]) => ({ sector, count: n, intensity: n / Math.max(1, en), boss: S.some(s => s.boss && s.sector === sector) }));
     plan.cmd = { groups: specs, adapt: ad.map(a => a.k), rush: !!has('rush'), spread: !!has('spread') || !!has('scatter'), scatter: !!has('scatter'), warded: !!has('warded'), weak: has('weakside') ? has('weakside').s : -1, kz: has('killzone') ? has('killzone').s : -1, tough: plan.cmdTough, recovery: recov || null, suppressed: recov ? [] : (A.suppressed || []).slice() };
+    if (plan.wave >= ARMY.start) shapeArmy(plan);
     return plan;
   }
   function shapeHerald(plan) {
@@ -198,15 +205,18 @@
   API.shapeHerald = shapeHerald;
   // ---------------- runtime groups ----------------
   function specFor(id) { for (const e of G.emitters) { const c = e.plan && e.plan.cmd; if (c) { const s = c.groups.find(g => g.id === id); if (s) return { s, plan: e.plan }; } } return null; }
-  function makeGroup(id) {
-    const f = specFor(id); if (!f) return null; const { s, plan } = f;
+  function makeGroup(id, f0) {
+    const f = f0 || specFor(id); if (!f) return null; const { s, plan } = f;
     const g = { id, role: s.role, title: s.title, sector: s.sector, expect: s.members, of: s.of || 0, kz: s.kz, wave: G.wave, cmd: null, members: [], state: 'muster', t: 0, dt: 0, ax: 0, ay: 0, hx: 0, hy: 1,
       form: 'column', herald: !!s.herald, spread: plan.cmd.spread ? 1.6 : 1, rush: plan.cmd.rush, scatter: plan.cmd.scatter, warded: plan.cmd.warded, weak: plan.cmd.weak, kzS: plan.cmd.kz, route: [], ri: 0, peak: 0, slots: null, tactics: [], retreated: false, target: null, scatterT: 0, wallT: null, tough: plan.cmd.tough || plan.cmdTough || 1, recov: !!plan.cmd.recovery };
+    if (s.army) { g.army = s.army; g.arole = s.arole; g.spread = plan.cmd.spread ? 1.3 : 1; g.rush = s.arole === 'screen'; g.scatter = false; }
     groups.set(id, g); return g;
   }
   function attach(z, s) {
     if (!s.cg || !live()) return; let g = groups.get(s.cg) || makeGroup(s.cg); if (!g) return;
     if (s.cmd) { g.cmd = z; z.cmdG = g.id; z.cg = g.id; g.ax = z.x; g.ay = z.y; const B = G.base; if (B) { const d = Math.hypot(B.x - z.x, B.y - z.y) || 1; g.hx = (B.x - z.x) / d; g.hy = (B.y - z.y) / d; }
+      if (s.marshal) { z.marshal = 1; if (s.boss) { z.maxHp *= ARMY.marshalHp; z.hp = z.maxHp; z.r *= 1.08; } else { z.captain = 1; z.maxHp *= 7 * ARMY.capMarshalHp; z.hp = z.maxHp; z.armor += 4; z.dmg *= 1.6; z.r *= 1.26; z.bounty *= 6; } z.cmdTitle = g.title; return; }
+      if (s.subcap) { z.captain = 1; z.subcap = 1; z.maxHp *= 7 * ARMY.subHp; z.hp = z.maxHp; z.armor += 2; z.dmg *= 1.4; z.r *= 1.14; z.bounty *= 4; z.cmdTitle = g.title; return; }
       if (s.herald) { z.captain = 1; z.herald = 1; z.maxHp *= HERALD.hp; z.hp = z.maxHp; z.armor += HERALD.armor; z.dmg *= HERALD.hit; z.r *= 1.12; z.bounty *= 3; }
       else if (s.captain) { z.captain = 1; z.maxHp *= 7; z.hp = z.maxHp; z.armor += 3; z.dmg *= 1.6; z.r *= 1.18; z.bounty *= 6; }
       z.cmdTitle = g.title; return; }
@@ -229,13 +239,13 @@
   function stagePoint(sIdx, def, extra) { const B = G.base; const [ux, uy] = DVEC[sIdx]; const r = Math.max(380, def.rdef[sIdx] + (extra || 40));
     return { x: clamp(B.x + ux * r, 3 * T, WPX - 3 * T), y: clamp(B.y + uy * r, 3 * T, HPX - 3 * T) }; }
   function legPath(ax, ay, bx, by) { let p = []; try { p = findPath(ax, ay, bx, by); } catch (e) { p = []; } if (!p.length || dist(p[p.length - 1].x, p[p.length - 1].y, bx, by) > 3 * T) p.push({ x: bx, y: by }); return p; }
-  function planRoute(g, toS, def) {
+  function planRoute(g, toS, def, endPt) {
     const B = G.base, c = g.cmd; const fromS = angIdx(c.x - B.x, c.y - B.y); const pts = [];
     const dirn = ((toS - fromS + 8) % 8) <= 4 ? 1 : -1; let s = fromS; let guard = 0; const arcR = Math.max(...def.rdef) + 140;
     const curD = Math.hypot(c.x - B.x, c.y - B.y);
     while (s !== toS && guard++ < 8) { s = (s + dirn + 8) % 8; if (s === toS) break; const [ux, uy] = DVEC[s]; const r = Math.min(Math.max(arcR, 420), Math.max(curD * .95, def.rdef[s] + 160));
       pts.push({ x: clamp(B.x + ux * r, 3 * T, WPX - 3 * T), y: clamp(B.y + uy * r, 3 * T, HPX - 3 * T) }); }
-    const st = stagePoint(toS, def, 60); pts.push(st);
+    const st = endPt || stagePoint(toS, def, 60); pts.push(st);
     let route = [], px = c.x, py = c.y; for (const p of pts) { route = route.concat(legPath(px, py, p.x, p.y)); px = p.x; py = p.y; }
     g.route = route; g.ri = 0; g.stage = st; g.toS = toS;
   }
@@ -269,7 +279,13 @@
     const out = new Map(); const form = g.form;
     const place = (list, cols, f0, sp, df) => { list.forEach((z, k) => { const row = Math.floor(k / cols), col = k % cols, inRow = Math.min(cols, list.length - row * cols);
       out.set(z, [f0 - row * (df || sp), (col - (inRow - 1) / 2) * sp]); }); return Math.ceil(list.length / cols); };
-    if (form === 'column') {
+    if (g.arole === 'screen' && form !== 'column') { // skirmish screen: a loose, wide double line
+      const L = M.filter(z => z !== g.cmd), cols = Math.max(4, Math.ceil(L.length / 2)); place(L, cols, spBase * 2.2, spBase * 1.75, spBase * 1.3);
+    } else if (g.army && form === 'line') { // army block: shield wall in front, line, rear ranks, all the same width; runners on the flanks
+      const fl = roles.skirm.slice(0, 16), core = roles.shield.concat(roles.line, roles.skirm.slice(16), roles.ram, roles.rear).filter(z => z !== g.cmd), cols = clamp(Math.round(Math.sqrt(core.length * 2.2)), 6, 18);
+      place(core, cols, spBase * 1.6, spBase); const width = cols * spBase;
+      fl.forEach((z, k) => { const side = k % 2 ? 1 : -1, j = Math.floor(k / 2), row = Math.floor(j / 2), file = j % 2; out.set(z, [spBase * (1.6 - row), side * (width / 2 + spBase * (1.3 + file))]); });
+    } else if (form === 'column') {
       const core = roles.shield.concat(roles.line, roles.ram, roles.rear); const cols = clamp(Math.round(Math.sqrt(core.length / 3)), 3, 7);
       place(core, cols, -spBase * 1.2, spBase);
       roles.skirm.forEach((z, k) => { const side = k % 2 ? 1 : -1, row = Math.floor(k / 2); out.set(z, [-row * spBase * 1.6, side * (cols / 2 + 2.4) * spBase]); });
@@ -287,15 +303,16 @@
     g.slots = out; g.slotT = .3;
   }
   function slotPos(g, z) { const o = g.slots && g.slots.get(z); if (!o) return null; const nx = -g.hy, ny = g.hx; return [g.ax + g.hx * o[0] + nx * o[1], g.ay + g.hy * o[0] + ny * o[1]]; }
-  function pace(g, lead) { const c = g.cmd; const wm = Math.min(1.35, 1 + .015 * (G.wave - 1)); let p = Math.max(.75 * SPD * wm, (c ? c.spd0 || c.spd : 0)); if (g.rush) p *= 1.2; const B = G.base;
+  function pace(g, lead) { const c = g.cmd; const wm = Math.min(1.35, 1 + .015 * (G.wave - 1)); let p = Math.max(.75 * SPD * wm, (c ? c.spd0 || c.spd : 0)); if (g.rush) p *= 1.2; if (g.charge) p *= ARMY.chargeSpd; const B = G.base;
     if (B && !(c && c.vis) && Math.hypot(g.ax - B.x, g.ay - B.y) > 850) p *= 1.5; if (g.state === 'retreat') p *= 1.2; else if (lead && (g.state === 'march' || g.state === 'advance')) p *= g.coh < .4 ? .35 : g.coh < .65 ? .7 : 1; return p; }
   // ---------------- per-group tick (5 Hz decisions, anchor every frame) ----------------
   function groupTick(g, dt) {
-    const c = g.cmd; g.t += dt; g.barkT = Math.max(0, (g.barkT || 0) - dt); g.scatterT = Math.max(0, g.scatterT - dt);
+    const c = g.cmd; g.t += dt; g.barkT = Math.max(0, (g.barkT || 0) - dt); if (g.raiseT > 0) g.raiseT -= dt; g.scatterT = Math.max(0, g.scatterT - dt);
     if (!c || !c.alive) { if (g.state !== 'done' && g.state !== 'broken') breakGroup(g, c); return; }
     g.ax = c.x; g.ay = c.y; g.slotT = (g.slotT || 0) - dt; if (!g.slots || g.slotT <= 0) buildSlots(g);
     const alive = g.members.length; g.dt -= dt; if (g.dt > 0) return; g.dt = .2;
     if (g.slots && alive) { let ok = 0, n = 0; for (const z of g.members) { if (z.cfight > G.time) continue; n++; const p = slotPos(g, z); if (p && Math.abs(z.x - p[0]) + Math.abs(z.y - p[1]) < 110) ok++; } g.coh = n ? ok / n : 1; } else g.coh = 1;
+    if (g.army && armyGroupTick(g)) return;
     if (g.state === 'muster') { const spawned = alive + (g.lost || 0); if (spawned >= g.expect * .7 || g.t > 10 || (g.expect === 0 && g.t > 1.5)) decide(g); return; }
     if (g.state === 'march') { if (g.ri >= g.route.length) { g.state = 'mass'; g.massT = 0; g.form = g.siege ? 'shield' : (g.rush ? 'wedge' : 'line');
         if (g.role === 'feint' || g.rush) { startAdvance(g); return; }
@@ -345,7 +362,7 @@
   function disorgTick() { for (let i = disorgList.length - 1; i >= 0; i--) { const z = disorgList[i]; if (!z.alive || !(z.disorgU > G.time)) { if (z.alive) undisorg(z); disorgList.splice(i, 1); } } }
   // ---------------- bounty ----------------
   const fx = API.fx = [];
-  const kindOf = (g, c) => g.herald ? 'herald' : g.role === 'feint' ? 'feint' : c && c.captain ? 'captain' : 'boss';
+  const kindOf = (g, c) => c && c.marshal ? 'marshal' : g.herald ? 'herald' : g.role === 'feint' ? 'feint' : c && c.captain ? 'captain' : 'boss';
   function bountyFor(g, c, w) { const k = kindOf(g, c), m = BOUNTY[k], f = .6 + .4 * Math.max(1, g.tough || 1);
     return { kind: k, gold: Math.round((BOUNTY.gold0 + BOUNTY.goldW * w) * f * m / 5) * 5, souls: Math.round((BOUNTY.soul0 + BOUNTY.soulW * w) * f * m) }; }
   API.bountyFor = bountyFor;
@@ -366,7 +383,10 @@
   function steer(z, dt) {
     const g = groups.get(z.cg); if (!g || g.state === 'done' || g.state === 'broken' || g.state === 'engage') { if (g && g.state === 'engage') return false; z.cg = 0; unbuff(z); return false; }
     if (z.rise > 0 || z.stunT > 0 || z.fearT > 0 || z.mad || z.madAgg || z.burrow) return false;
-    if (z.cmdG && g.state === 'advance' && g.siege) return false;
+    if (z.cmdG && g.state === 'advance' && g.siege) { if (!g.army) return false; // army siege master: directs from just behind the rams
+      const ram = g.members.find(m => m.alive && m.crole === 'ram'), b = g.wallT; if (!ram || !b || !b.alive) return false;
+      const dx = b.x - ram.x, dy = b.y - ram.y, d = Math.hypot(dx, dy) || 1, tx = ram.x - dx / d * 70, ty = ram.y - dy / d * 70;
+      if (dist(z.x, z.y, tx, ty) > 12) { const s0 = z.spd; z.spd = pace(g) * 1.1; zMove(z, tx, ty, dt); z.spd = s0; } else { z.vx = z.vy = 0; z.face = Math.atan2(dy, dx); } return true; }
     // housekeeping that the normal update would have done
     z.flash = Math.max(0, z.flash - dt); if (z.late) lateTick(z, dt); if (z.slowT > 0) z.slowT -= dt; z.lunge = Math.max(0, (z.lunge || 0) - dt);
     if (z.boss) bossAbilities(z, dt);
@@ -378,12 +398,12 @@
     if (z.cmdG) { // the commander walks the route; the formation follows
       const sp0 = z.spd; z.spd = pace(g, true);
       try {
-        if (g.state === 'muster' || g.state === 'mass' || (g.state === 'retreat' && g.ri >= g.route.length)) { const B = G.base; if (B) setHeading(g, B.x, B.y); z.vx = z.vy = 0; z.face = Math.atan2(g.hy, g.hx); if (g.state === 'mass' && g.target === undefined) {} return true; }
+        if (g.state === 'muster' || g.state === 'mass' || g.state === 'hold' || (g.state === 'retreat' && g.ri >= g.route.length)) { const B = G.base; if (B) setHeading(g, B.x, B.y); z.vx = z.vy = 0; z.face = Math.atan2(g.hy, g.hx); if (g.state === 'mass' && g.target === undefined) {} return true; }
         if (g.state === 'march' || g.state === 'retreat') { const p = g.route[g.ri]; if (!p) return true; if (dist(z.x, z.y, p.x, p.y) < 24) { g.ri++; return true; }
           if (z.stuck > 1.5) { z.stuck = 0; g.route.splice(g.ri, 0, ...legPath(z.x, z.y, p.x, p.y).slice(0, -1)); }
           setHeading(g, p.x, p.y); zMove(z, p.x, p.y, dt); return true; }
         if (g.state === 'advance') { const tg = g.target || G.base; if (!tg) return true; setHeading(g, tg.x, tg.y); z.spd = pace(g, true) * (g.role === 'feint' || g.rush ? 1 : .9);
-          if (rectDist(z.x, z.y, tg) <= z.r + 6) { zAttack(z, tg, dt); return true; } if (z.stuck > 1) return false; zMove(z, tg.x, tg.y, dt); return true; }
+          if (!tg.pseudo && rectDist(z.x, z.y, tg) <= z.r + 6) { zAttack(z, tg, dt); return true; } if (z.stuck > 1) return false; zMove(z, tg.x, tg.y, dt); return true; }
       } finally { z.spd = sp0; }
       return true;
     }
@@ -403,6 +423,173 @@
     try { zMove(z, p[0], p[1], dt); } finally { z.spd = s0; }
     return true;
   }
+  // ---------------- v5.8.8 Horde Marshal army (wave 20+) ----------------
+  // Plan: the commander groups shapePlan made are re-cut into formations under one Marshal. Runtime: an army-level phase
+  // machine (muster -> deploy -> siege -> charge) gives orders; formation groups only march, hold, advance or engage.
+  const PRI = { rotKing: 5, gravelord: 4, plagueMother: 3, abomination: 2, bruteMini: 1 };
+  const AROLE_TITLE = { line: 'Horde Marshal', siege: 'Siege Master', wing: 'Wing Captain', screen: 'Skirmish Captain' };
+  const armiesData = () => G.cmdArmies || (G.cmdArmies = {});
+  function shapeArmy(plan) {
+    const S = plan.spawns, A = adapt(), R = Math.random, W = MW, H = MH, recov = !!(plan.cmd && plan.cmd.recovery);
+    const okInf = s => s.sector !== 'GRAVE' && !s.boss && !s.late && !FREE_TYPES.has(s.type) && s.type !== 'boneWhale';
+    let inf = S.filter(s => (s.push || s.cg) && okInf(s));
+    if (inf.length < ARMY.minPool) { // dog waves: part of the pack is replaced by the Marshal's infantry
+      const hd = S.filter(s => s.push && s.type === 'hound' && !s.boss), n = Math.round(hd.length * ARMY.dogConv), mix = ['shambler', 'shambler', 'shambler', 'runner', 'runner', 'fatTank', 'spitter', 'spitter'];
+      for (let i = 0; i < n; i++) hd[i].type = mix[i % mix.length]; plan.armyConv = n; inf = S.filter(s => (s.push || s.cg) && okInf(s)); }
+    if (inf.length < ARMY.minPool) return plan;
+    for (const s of S) { if (s.cg) delete s.cg; if (s.cmd) delete s.cmd; if (s.captain && !s.boss) delete s.captain; delete s.crole; }
+    const fronts = plan.fronts && plan.fronts.length ? plan.fronts : (plan.sectors || ['N']), front = fronts[0], wingFront = fronts[1] || front;
+    const four = !recov && (plan.wave >= ARMY.four || inf.length >= 120);
+    const taken = new Set(), take = (pred, n) => { const out = []; for (const s of inf) { if (out.length >= n) break; if (!taken.has(s) && pred(s)) { taken.add(s); out.push(s); } } return out; };
+    const bosses = S.filter(s => s.boss && !FREE_TYPES.has(s.type) && s.sector !== 'GRAVE').sort((a, b) => (PRI[b.type] || 0) - (PRI[a.type] || 0));
+    // siege column: rams + Fat Tank shield wall + haulers + sappers
+    const walls = readDefence().wallN, ramsN = (plan.wave >= ARMY.ramsLateFrom ? ARMY.ramsLate : ARMY.rams) + (walls >= ARMY.wallsMore ? 1 : 0) + (plan.cmd && plan.cmd.adapt && plan.cmd.adapt.includes('siege') ? 1 : 0), proto = inf[0];
+    const rams = S.filter(s => s.type === 'boneWhale' && s.sector !== 'GRAVE').slice(0, ramsN);
+    while (rams.length < ramsN) { const r = { t: proto.t, type: 'boneWhale', sector: front, x: 0, y: 0, hpMul: proto.hpMul, spdMul: 1, push: 1 }; S.push(r); rams.push(r); }
+    const sappers = S.filter(s => s.type === 'sapper' && s.push && s.sector !== 'GRAVE').slice(0, ARMY.cap.sappers);
+    const shield = take(s => s.type === 'fatTank', ARMY.shield);
+    const haul = take(s => s.type === 'shambler', ARMY.haul); if (haul.length < ARMY.haul) haul.push(...take(s => s.type !== 'runner', ARMY.haul - haul.length));
+    // skirmish screen: runners / exploders (topped up from shamblers)
+    const screen = take(s => s.type === 'runner' || s.type === 'exploder', ARMY.cap.screen);
+    if (screen.length < 12) { const ex = take(s => s.type === 'shambler', 12 - screen.length); ex.forEach(s => { s.type = 'runner'; }); screen.push(...ex); }
+    const restN = inf.length - taken.size, wing = four ? take(() => true, Math.min(ARMY.cap.wing, Math.round(restN * .3))) : [];
+    const line = take(() => true, ARMY.cap.line);
+    if (line.length < 8) return plan;
+    const id0 = A.nid++, used = {}, specs = [], lists = [];
+    const lead = (list, s) => { if (s) { const i = list.indexOf(s); if (i >= 0) list.splice(i, 1); return s; } const c = list.find(x => x.type === 'fatTank') || list[0]; list.splice(list.indexOf(c), 1); c.type = 'fatTank'; c.captain = 1; return c; };
+    const mk = (arole, list, leader, sector) => { const id = A.nid++; leader.cg = id; leader.cmd = 1; if (arole === 'line') leader.marshal = 1; else if (!leader.boss) leader.subcap = 1; leader.sector = sector;
+      const title = arole === 'line' ? AROLE_TITLE.line : titleFor(arole, used) || AROLE_TITLE[arole];
+      specs.push({ id, role: 'army', arole, army: id0, title, sector, members: list.length, rams: list.filter(s => s.type === 'boneWhale').length, boss: !!leader.boss, ltype: leader.type }); lists.push([leader, list]); };
+    TITLES.siege = TITLES.siege || ['Siege Master', 'Ram Master']; TITLES.wing = TITLES.wing || ['Wing Captain', 'Flank Captain']; TITLES.screen = TITLES.screen || ['Skirmish Captain', 'Screen Captain'];
+    const marshal = lead(line, bosses[0]), siegeL = lead(shield.length ? shield : haul);
+    const siegeList = rams.concat(shield, haul, sappers);
+    mk('siege', siegeList, siegeL, front); mk('line', line, marshal, front);
+    if (screen.length >= 6) mk('screen', screen, lead(screen), front); else line.push(...screen);
+    if (wing.length >= 10) mk('wing', wing, lead(wing, bosses[1]), wingFront); else line.push(...wing);
+    // positions and timing: screen first, then the siege column, the Marshal's battle line, the wing
+    const all = lists.flatMap(([c, l]) => [c, ...l]); let t0 = Math.min(...all.map(s => s.t)); const order = { screen: 0, siege: 1.2, line: 2.6, wing: 3.6 };
+    lists.forEach(([c, list], k) => { const sp = specs[k]; Object.assign(c, randomEdgePoint(sp.sector, W, H, R)); c.sector = sp.sector; const st = +(t0 + order[sp.arole]).toFixed(2); c.t = st;
+      list.forEach((s, i) => { s.cg = sp.id; s.sector = sp.sector; s.x = c.x + (R() - .5) * 3; s.y = c.y + (R() - .5) * 3; s.t = +(st + .3 + i / Math.max(1, list.length) * Math.min(8, 2 + list.length * .06)).toFixed(2);
+        s.crole = sp.arole === 'siege' ? (s.type === 'boneWhale' ? 'ram' : s.type === 'sapper' ? 'sapper' : s.type === 'fatTank' ? 'shield' : 'line') : s.type === 'runner' && sp.arole !== 'screen' ? 'skirm' : s.type === 'fatTank' ? 'shield' : s.type === 'spitter' ? 'rear' : 'line'; });
+      sp.members = list.length; });
+    S.sort((a, b) => a.t - b.t); plan.total = S.length; plan.duration = Math.max(plan.duration || 0, ...S.map(s => s.t));
+    const cnt = {}; S.forEach(s => { if (s.sector !== 'GRAVE') cnt[s.sector] = (cnt[s.sector] || 0) + 1; }); const en = S.filter(s => s.sector !== 'GRAVE').length;
+    plan.warnings = Object.entries(cnt).map(([sector, n]) => ({ sector, count: n, intensity: n / Math.max(1, en), boss: S.some(s => s.boss && s.sector === sector) }));
+    plan.cmd.groups = specs; plan.cmd.army = { id: id0, front, wingFront, n: specs.length, recov, sizes: Object.fromEntries(specs.map(s => [s.arole, s.members + 1])) };
+    lg('army', null, { n: specs.length, sizes: plan.cmd.army.sizes });
+    return plan;
+  }
+  API.shapeArmy = shapeArmy;
+  // ---- runtime ----
+  const liveG = g => !!(g && g.cmd && g.cmd.alive && g.state !== 'done' && g.state !== 'broken');
+  function armyOf(g) { const D = armiesData(); let a = D[g.army]; if (!a) { const f = specFor(g.id); const ac = f && f.plan.cmd.army;
+      a = D[g.army] = { id: g.army, wave: G.wave, phase: 'muster', t: 0, pt: 0, axis: -1, wingS: -1, flank: 0, breach: null, ids: {}, specs: f ? f.plan.cmd.groups.map(s => Object.assign({}, s)) : [], weak: f ? f.plan.cmd.weak : -1, front: ac ? ac.front : g.sector, n: ac ? ac.n : 0, peak: 0, chargeN: 0, reformed: 0, probed: 0, reserved: 0, lineN0: 0, siegePeak: 0, why: '', siegeT: 0 }; }
+    a.ids[g.arole] = g.id; return a; }
+  const armyGroups = a => { const o = {}; for (const k in a.ids) { const g = groups.get(a.ids[k]); if (g && g.army === a.id) o[k] = g; } return o; };
+  const armyAlive = a => { let n = 0; for (const g of Object.values(armyGroups(a))) if (liveG(g)) n += 1 + g.members.length; return n; };
+  const armyMarshal = a => { const g = groups.get(a.ids.line); return g && g.army === a.id ? g : null; };
+  const W2 = s => DNAME[DIRS[s]];
+  function centre(txt, show) { ensureUI(); const el = document.getElementById('cmdIntelC'); if (!el) return; el.innerHTML = txt; el._d = .05; el._t = show || 3.8; el.style.opacity = 0; API.lastIntelC = txt.replace(/<[^>]+>/g, ''); }
+  // stage points on an arbitrary bearing, outside every tower's reach along that ray
+  function stageAt(ang, def, extra) { const B = G.base, ux = Math.cos(ang), uy = Math.sin(ang); let rd = 360;
+    for (let d = 120; d <= 1050; d += 50) { const px = B.x + ux * d, py = B.y + uy * d; for (const t of def.tw) { const dx = px - t.x, dy = py - t.y; if (dx * dx + dy * dy < t.R * t.R) { rd = Math.max(rd, d + 60); break; } } }
+    const r = Math.max(380, rd + extra); return { x: clamp(B.x + ux * r, 3 * T, WPX - 3 * T), y: clamp(B.y + uy * r, 3 * T, HPX - 3 * T) }; }
+  const secAng = s => -Math.PI / 2 + s * Math.PI / 4;
+  function sendTo(g, s, def, pt) { planRoute(g, s, def, pt); g.state = 'march'; g.form = 'column'; g.slots = null; g.holdPt = pt; }
+  function chooseAxis(a, M, def) { const B = G.base, c = M.cmd, S0 = angIdx(c.x - B.x, c.y - B.y); const smax = Math.max(1, ...def.str); let best = S0, bs = 1e18;
+    for (const dS of [0, 1, -1, 2, -2]) { const s = (S0 + dS + 8) % 8; let sc = def.str[s] / smax + Math.abs(dS) * .16; if (a.weak === s) sc -= .25; if (sc < bs) { bs = sc; best = s; } } return best; }
+  function deploy(a) { const F = armyGroups(a), M = F.line, B = G.base; if (!B) return; const def = readDefence(); a.phase = 'deploy'; a.pt = 0;
+    a.axis = M && M.cmd ? chooseAxis(a, M, def) : secIdx(a.front); const ang = secAng(a.axis);
+    if (F.siege && liveG(F.siege)) sendTo(F.siege, a.axis, def, stageAt(ang, def, ARMY.stage.siege));
+    if (M && liveG(M)) sendTo(M, a.axis, def, stageAt(ang, def, ARMY.stage.line));
+    if (F.screen && liveG(F.screen)) sendTo(F.screen, a.axis, def, stageAt(ang + ARMY.lat.screen, def, ARMY.stage.screen));
+    if (F.wing && liveG(F.wing)) { const alt = [2, -2].map(d => (a.axis + d + 8) % 8).sort((x, y) => def.str[x] - def.str[y]);
+      a.flank = (a.weak >= 0 && secDiff(a.weak, a.axis) >= 2) || Math.random() < ARMY.flankP ? 1 : 0; a.wingS = a.flank ? (a.weak >= 0 && secDiff(a.weak, a.axis) >= 2 ? a.weak : alt[0]) : a.axis;
+      F.wing.arole2 = a.flank ? 'flank' : 'reserve'; sendTo(F.wing, a.wingS, def, a.flank ? stageAt(secAng(a.wingS), def, ARMY.stage.wing) : stageAt(ang + ARMY.lat.reserve, def, ARMY.stage.reserve)); }
+    const n = Object.values(F).filter(liveG).length; a.n = n;
+    lg('deploy', M, { axis: DIRS[a.axis], flank: a.flank, n });
+    bark(M, `The Horde Marshal deploys ${n} formations against your <b>${W2(a.axis).toUpperCase()}</b>${F.wing && a.flank ? ` — a wing swings <b>${W2(a.wingS)}</b>` : ''}`); }
+  function siegeTarget(g, a) { const st = g.holdPt || { x: g.ax, y: g.ay }; let bb = null, bd = 1e18;
+    for (const b of buildings) { if (!b.alive || b.siegeEnemy || !(b.type === 'wall' || /gate/i.test(b.type))) continue; const d = dist(b.x, b.y, st.x, st.y) - (/gate/i.test(b.type) ? 120 : 0); if (d < bd && d < 760) { bd = d; bb = b; } }
+    if (bb) return bb; bd = 1e18; for (const b of buildings) { if (!b.alive || b.siegeEnemy || b.type === 'wall' || b.type === 'ramp') continue; const d = dist(b.x, b.y, st.x, st.y); if (d < bd) { bd = d; bb = b; } } return bb || G.base; }
+  function armyAdvance(g, tg, form, k) { g.state = 'advance'; g.advT = 0; g.form = form; g.slots = null; g.target = tg; g.charge = k === 'charge' ? 1 : 0; lg(k, g); }
+  function startSiege(a) { const F = armyGroups(a), g = F.siege, M = F.line; a.phase = 'siege'; a.pt = 0; a.siegeT = G.time; a.lineN0 = M ? M.members.length : 0;
+    if (!liveG(g)) { lg('siege', M, { none: 1 }); return; }
+    const tg = siegeTarget(g, a); g.siege = true; g.wallT = tg; a.siegeB = { x: tg.x, y: tg.y, wall: tg.type === 'wall' || /gate/i.test(tg.type) }; a.siegePeak = g.members.length;
+    for (const z of g.members.slice()) if (z.crole === 'sapper' && z.alive) { z.cg = 0; g.members.splice(g.members.indexOf(z), 1); } // sappers run ahead on their own
+    armyAdvance(g, tg, 'shield', 'siege');
+    const what = /gate/i.test(tg.type) ? 'gate' : tg.type === 'wall' ? 'wall' : 'towers';
+    centre(`⚔ The Horde Marshal sends the rams against your <b>${W2(a.axis)}</b> ${what} — his army holds in ranks`); try { sfx('bossHorn'); } catch (e) {} }
+  function charge(a, why) { const F = armyGroups(a), M = F.line; if (a.phase === 'charge') return; a.phase = 'charge'; a.pt = 0; a.why = why; a.chargeN = armyAlive(a); a.chargeAt = Math.round(G.time - (a.siegeT || G.time));
+    const B = G.base; const tp = a.breach || (F.siege && F.siege.wallT && F.siege.wallT.alive ? { x: F.siege.wallT.x, y: F.siege.wallT.y } : a.siegeB) || { x: B.x, y: B.y };
+    const pseudo = p => ({ x: p.x, y: p.y, tx: p.x / T - .5, ty: p.y / T - .5, size: 1, alive: true, pseudo: 1 });
+    if (liveG(M)) { armyAdvance(M, pseudo(tp), 'line', 'charge'); M.raiseT = 2.2; fx.push({ k: 'horn', x: M.cmd.x, y: M.cmd.y, t: 0, dur: 1.8, r: M.cmd.r || 24 }); }
+    if (F.wing && liveG(F.wing) && a.flank) armyAdvance(F.wing, nearestTarget(F.wing), 'wedge', 'charge');
+    if (F.screen && liveG(F.screen) && (F.screen.state === 'hold' || F.screen.state === 'march')) armyAdvance(F.screen, nearestTarget(F.screen), 'wedge', 'charge');
+    if ((why === 'breach' || why === 'opening') && F.siege && liveG(F.siege)) { F.siege.charge = 1; release(F.siege); }
+    lg('charge', M, { why, at: a.chargeAt });
+    const where = a.breach ? `through the breach in the <b>${W2(a.axis).toUpperCase()}</b>` : `on your <b>${W2(a.axis).toUpperCase()}</b>${a.flank && F.wing && liveG(F.wing) ? ` and <b>${W2(a.wingS).toUpperCase()}</b>` : ''}`;
+    centre(`📯 The Marshal sounds the charge — the army surges ${where}!`, 4.2); try { sfx('bossHorn'); G.shake = Math.max(G.shake || 0, 2); } catch (e) {} }
+  function armyBreak(id, c) { const a = armiesData()[id]; if (!a || a.phase === 'broken') return; const F = armyGroups(a); a.phase = 'broken'; lg('marshalDown', null, { at: Math.round(G.time - (a.siegeT || G.time)) });
+    for (const g of Object.values(F)) { for (const z of g.members) if (z.alive) disorg(z); if (g.cmd && g.cmd.alive) disorg(g.cmd);
+      if (!liveG(g)) continue; g.army = 0; g.role = 'main'; g.charge = 0; g.toS = g.arole === 'wing' ? (a.wingS >= 0 ? a.wingS : a.axis) : a.axis; if (g.toS < 0) g.toS = angIdx(g.ax - G.base.x, g.ay - G.base.y);
+      if (g.state === 'hold') { g.state = 'mass'; g.massT = 0; g.form = g.siege ? 'shield' : 'line'; g.slots = null; } else if (g.state === 'march' && !g.stage) g.stage = g.holdPt; }
+    bark(null, 'The Horde Marshal has fallen — his formations lose their coordination!', '#9fe36d'); }
+  API.armyBreak = armyBreak;
+  // group-level: formations only march to their post, hold neat ranks there, or (siege column) batter; army gives the orders
+  function armyGroupTick(g) { const a0 = armiesData()[g.army]; if (!a0 || a0.ids[g.arole] !== g.id) armyOf(g);
+    if (g.state === 'rejoin') return true;
+    if (g.state === 'muster') { const A2 = armiesData()[g.army]; if (A2 && A2.phase !== 'muster' && A2.phase !== 'broken' && A2.phase !== 'done' && (g.members.length + (g.lost || 0) >= g.expect * .7 || g.t > 6)) rejoin(A2, g); return true; }
+    if (g.state === 'march') { if (g.ri >= g.route.length) { g.state = 'hold'; g.holdT = 0; g.form = g.arole === 'siege' ? 'shield' : 'line'; g.slots = null; lg('hold', g); } return true; }
+    if (g.state === 'hold') { g.holdT = (g.holdT || 0) + .2; return true; }
+    if (g.state === 'advance' && g.siege) { g.advT = (g.advT || 0) + .2; if (g.advT > ARMY.siegeAdvMax) release(g); return true; }
+    return false; }
+  function dressed(g) { if (!g.slots || !g.members.length) return 1; let ok = 0; for (const z of g.members) { const p = slotPos(g, z); if (p && Math.abs(z.x - p[0]) + Math.abs(z.y - p[1]) < 50) ok++; } return ok / g.members.length; }
+  API.dressed = dressed;
+  function armyTickAll(dt) { const D = G.cmdArmies; if (!D) return; for (const k in D) { const a = D[k]; if (a.wave < G.wave - 2 && (a.phase === 'broken' || a.phase === 'done' || !armyAlive(a))) { delete D[k]; continue; } armyTick(a, dt); } }
+  function armyTick(a, dt) { if (a.phase === 'broken' || a.phase === 'done') return; a.t += dt; a.pt += dt; a.dt = (a.dt || 0) - dt; if (a.dt > 0) return; a.dt = .2;
+    const F = armyGroups(a), M = F.line; a.peak = Math.max(a.peak, armyAlive(a));
+    if (!liveG(M) && a.phase !== 'muster') { a.phase = 'done'; return; }
+    for (const g of Object.values(F)) if (g.state === 'rejoin') rejoin(a, g);
+    if (a.phase === 'muster') { if (!M) { if (a.t > 24) a.phase = 'done'; return; } const ready = g => g && (g.members.length + (g.lost || 0) >= g.expect * .7 || g.t > 10 || g.expect === 0);
+        if ((ready(M) && (!F.siege || ready(F.siege) || !a.specs.some(s => s.arole === 'siege'))) || M.t > 14) deploy(a); return; }
+    if (a.phase === 'deploy') { const sg = F.siege, sOk = !liveG(sg) || sg.state === 'hold', mOk = M.state === 'hold' && (dressed(M) >= ARMY.holdCoh || M.holdT > ARMY.holdSettle); // ranks dressed first
+      if ((sOk && mOk) || a.pt > ARMY.deployMax) { if (liveG(sg) && sg.state !== 'hold') { sg.state = 'hold'; } startSiege(a); } return; }
+    if (a.phase === 'siege') { const sg = F.siege;
+      if (F.screen && liveG(F.screen) && !a.probed && a.pt >= ARMY.probeAt && F.screen.state === 'hold') { a.probed = 1; const def = readDefence(), alt = [1, -1].map(d => (a.axis + d + 8) % 8).sort((x, y) => def.str[x] - def.str[y]); const s = alt[0];
+        const B = G.base, p = { x: B.x + DVEC[s][0] * def.rdef[s] * .6, y: B.y + DVEC[s][1] * def.rdef[s] * .6 }; let bb = null, bd = 1e18; for (const b of buildings) { if (!b.alive || b.siegeEnemy || b.type === 'wall' || b.type === 'ramp') continue; const d = dist(b.x, b.y, p.x, p.y); if (d < bd) { bd = d; bb = b; } }
+        a.probeS = s; armyAdvance(F.screen, bb || G.base, 'wedge', 'probe'); bark(F.screen, `Skirmishers probe your <b>${W2(s)}</b> side`); }
+      let why = '';
+      if (liveG(sg) && sg.wallT && !sg.wallT.alive) { if (a.siegeB && a.siegeB.wall) { why = 'breach'; a.breach = { x: sg.wallT.x, y: sg.wallT.y }; lg('breach', sg); } else why = 'opening'; }
+      else if (!liveG(sg) || sg.state === 'engage' && !sg.charge || sg.members.filter(z => z.alive).length < Math.max(1, a.siegePeak * ARMY.siegeFall) || !sg.members.some(z => z.alive && z.crole === 'ram')) why = 'fall';
+      else if (a.lineN0 >= 10 && M.members.length < a.lineN0 * (1 - ARMY.holdLoss)) why = 'harass';
+      else if (a.pt >= ARMY.siegeMax) why = 'timer';
+      if (why) charge(a, why); return; }
+    if (a.phase === 'charge') { const W = F.wing;
+      if (W && liveG(W) && !a.flank && !a.reserved && a.pt >= ARMY.reserveDelay) { a.reserved = 1; const def = readDefence(); let best = a.axis, bs = 1e18;
+        for (const dS of [0, 1, -1, 2, -2]) { const s = (a.axis + dS + 8) % 8, sc = def.str[s] + Math.abs(dS) * 40 - (a.breach && dS === 0 ? 1e9 : 0); if (sc < bs) { bs = sc; best = s; } } a.reserveS = best;
+        const B = G.base, p = { x: B.x + DVEC[best][0] * def.rdef[best] * .55, y: B.y + DVEC[best][1] * def.rdef[best] * .55 }; let bb = null, bd = 1e18; for (const b of buildings) { if (!b.alive || b.siegeEnemy || b.type === 'wall' || b.type === 'ramp') continue; const d = dist(b.x, b.y, p.x, p.y); if (d < bd) { bd = d; bb = b; } }
+        armyAdvance(W, bb || G.base, 'wedge', 'charge'); lg('reserve', W, { s: DIRS[best] }); bark(W, `The Marshal commits his reserve to your ${best === a.axis && a.breach ? 'breach' : 'weakening <b>' + W2(best) + '</b> side'}`); }
+      if (!a.reformed && a.pt >= ARMY.reformAfter && a.chargeN >= 30 && armyAlive(a) < a.chargeN * ARMY.reformAt && M.cmd.hp > M.cmd.maxHp * .3) { a.reformed = 1; let n = 0;
+        for (const g of [M, W]) if (liveG(g) && g.members.length >= 4) { g.charge = 0; startRetreat(g); n++; } if (n) { lg('recall', M); bark(M, 'The Marshal sounds the recall — his army reforms its ranks'); } } }
+  }
+  // after load: send each surviving formation back to what its army phase expects
+  function rejoin(a, g) { const def = readDefence(), ang = secAng(a.axis < 0 ? secIdx(a.front) : a.axis);
+    if (a.phase === 'muster') { g.state = 'muster'; return; }
+    if (a.phase === 'charge') { armyAdvance(g, g.arole === 'siege' && g.wallT && g.wallT.alive ? g.wallT : nearestTarget(g), g.arole === 'siege' ? 'shield' : 'wedge', 'charge'); return; }
+    if (a.phase === 'siege' && g.arole === 'siege') { const tg = siegeTarget(g, a); g.siege = true; g.wallT = tg; armyAdvance(g, tg, 'shield', 'siege'); return; }
+    if (a.phase === 'siege' && g.arole === 'screen' && a.probed) { armyAdvance(g, nearestTarget(g), 'wedge', 'probe'); return; }
+    const pt = g.arole === 'siege' ? stageAt(ang, def, ARMY.stage.siege) : g.arole === 'line' ? stageAt(ang, def, ARMY.stage.line) : g.arole === 'screen' ? stageAt(ang + ARMY.lat.screen, def, ARMY.stage.screen)
+      : a.flank ? stageAt(secAng(a.wingS), def, ARMY.stage.wing) : stageAt(ang + ARMY.lat.reserve, def, ARMY.stage.reserve);
+    sendTo(g, angIdx(pt.x - G.base.x, pt.y - G.base.y), def, pt); }
+  function armyRestore() { const keep = new Set(), D = G.cmdArmies; if (!D || !live()) return keep;
+    for (const k in D) { const a = D[k]; if (a.phase === 'broken' || a.phase === 'done' || a.wave < G.wave - 1) { delete D[k]; continue; }
+      const plan = { cmd: { spread: false, rush: false, scatter: false, warded: false, weak: a.weak, kz: -1, tough: 1, recovery: null, army: { front: a.front, n: a.n } } }; let n = 0;
+      for (const sp of a.specs) { const c = zombies.find(z => z.alive && z.cmdG === sp.id); if (!c) continue; const g = makeGroup(sp.id, { s: sp, plan }); if (!g) continue;
+        g.cmd = c; keep.add(c); g.ax = c.x; g.ay = c.y; g.state = 'rejoin'; g.t = 20; for (const z of zombies) if (z.alive && z.cg === sp.id && !z.cmdG) { g.members.push(z); keep.add(z); } g.peak = g.members.length; g.expect = g.members.length; n++; }
+      if (!n) { delete D[k]; continue; } a.dt = 0; if (a.phase === 'siege') a.siegeT = G.time - Math.min(a.pt, ARMY.siegeMax - 2); }
+    return keep; }
+  API.armyRestore = armyRestore; API.armyTick = armyTick; API.armies = () => G.cmdArmies || {}; API.armyGroups = armyGroups; API.charge = charge; API.startSiege = startSiege;
   // ---------------- hooks ----------------
   const old = {};
   old.startWave = startWave;
@@ -418,7 +605,7 @@
   old.updateZombie = updateZombie;
   updateZombie = function (z, dt) { if (z.cg && z.alive) { let used = false; try { used = steer(z, dt); } catch (e) { console.warn(e); z.cg = 0; } if (used) return; } return old.updateZombie(z, dt); };
   old.killZ = killZ;
-  killZ = function (z, src) { const r = old.killZ.apply(this, arguments); try { if (z.cmdG) { const g = groups.get(z.cmdG); if (g && !g.paid && !z.alive) { g.paid = 1; payBounty(g, z); } if (g && g.state !== 'done') breakGroup(g, z); } else if (z.cg) { const g = groups.get(z.cg); if (g) g.lost = (g.lost || 0) + 1; } } catch (e) { console.warn(e); } return r; };
+  killZ = function (z, src) { const r = old.killZ.apply(this, arguments); try { if (z.cmdG) { const g = groups.get(z.cmdG); if (g && !g.paid && !z.alive) { g.paid = 1; payBounty(g, z); } if (g && g.state !== 'done') breakGroup(g, z); if (z.marshal && g && g.army) armyBreak(g.army, z); } else if (z.cg) { const g = groups.get(z.cg); if (g) g.lost = (g.lost || 0) + 1; } } catch (e) { console.warn(e); } return r; };
   old.hurtZ = hurtZ;
   hurtZ = function (z, amt, src, pierce, by) {
     if (z && z.cward && by && by.utype === 'mage') amt *= .7;
@@ -439,14 +626,15 @@
       if (area) { cur.area++; cur.areaSp[id] = (cur.areaSp[id] || 0) + 1; for (const g of groups.values()) if (g.scatter && g.state !== 'engage' && g.state !== 'done' && dist(g.ax, g.ay, x, y) < 320) { g.scatterT = 3; g.slots = null; if (!g.scattered) { g.scattered = 1; tactic(g, 'scatter', `${nm(g)}: "Spread out!"`); } } } }
     return ok; };
   old.update = update;
-  update = function (dt) { old.update(dt); if (!live()) return; for (const g of groups.values()) groupTick(g, dt); disorgTick();
+  update = function (dt) { old.update(dt); if (!live()) return; armyTickAll(dt); for (const g of groups.values()) groupTick(g, dt); disorgTick();
     for (let i = fx.length - 1; i >= 0; i--) { fx[i].t += dt; if (fx[i].t >= fx[i].dur) fx.splice(i, 1); }
     for (const [id, g] of groups) if (g.state === 'done' && (!g.cmd || !g.cmd.alive) && !g.members.length && g.wave < G.wave - 1) groups.delete(id);
     intelCTick(dt); const el = document.getElementById('cmdBark'); if (el && el._t > 0) { el._t -= dt / Math.max(1, G.speed || 1); if (el._t <= 0) el.style.opacity = 0; } };
   old.newGame = newGame;
-  newGame = function () { groups.clear(); API.log.length = 0; disorgList.length = 0; fx.length = 0; G.cmdAdapt = null; const r = old.newGame.apply(this, arguments); resetCur(); updateIntel(); return r; };
+  newGame = function () { groups.clear(); API.log.length = 0; disorgList.length = 0; fx.length = 0; G.cmdAdapt = null; G.cmdArmies = null; const r = old.newGame.apply(this, arguments); resetCur(); updateIntel(); return r; };
   old.loadGameData = loadGameData;
-  loadGameData = function (d) { groups.clear(); const r = old.loadGameData.apply(this, arguments); for (const z of zombies) { if (z.cg) z.cg = 0; if (z.cmdG) z.cmdG = 0; unbuff(z); if (z.disorgU) { undisorg(z); z.disorgU = 0; } } resetCur(); updateIntel(); return r; };
+  loadGameData = function (d) { groups.clear(); const r = old.loadGameData.apply(this, arguments); let keep = new Set(); try { keep = armyRestore(); } catch (e) { console.warn(e); }
+    for (const z of zombies) { if (keep.has(z)) continue; if (z.cmdG && z.marshal) z.marshal = 0; if (z.cg) z.cg = 0; if (z.cmdG) z.cmdG = 0; unbuff(z); if (z.disorgU) { undisorg(z); z.disorgU = 0; } } resetCur(); updateIntel(); return r; };
   // free tower upgrade tokens (commander bounty): the next tower upgrade costs nothing; walls excluded
   old.upgrade = upgrade;
   upgrade = function (b) { const A = G.cmdAdapt; if (!(A && A.tok > 0 && b && b.alive && b.type !== 'wall' && b.type !== 'base' && live())) return old.upgrade.apply(this, arguments);
@@ -481,6 +669,8 @@
   function waveIntelText(p) { if (!p || !p.cmd) return '';
     if (p.cmd.herald) { const s = p.cmd.groups[0]; return `⚑ A ${s ? s.title : 'Bone Herald'} leads the push${s && s.sector ? ' from the <b>' + DNAME[s.sector] + '</b>' : ''} — it seeks your weakest approach`; }
     const A = G.cmdAdapt; const L = (A && A.active ? A.active : []).filter(a => a.k !== 'veterans').map(a => a.txt);
+    if (p.cmd.army) { const a = p.cmd.army, sz = a.sizes || {}; const parts = [sz.siege ? 'rams' : '', 'battle line', sz.wing ? 'wing' : '', sz.screen ? 'skirmishers' : ''].filter(Boolean);
+      return `⚔ A Horde Marshal leads ${a.n} formations from the <b>${DNAME[a.front] || a.front}</b> (${parts.join(', ')}) — rams first, then the charge${L.length && !a.recov ? ' · the horde ' + L[0] : ''}`; }
     if (p.recovery) return '☠ Scavengers regroup — the commanders lick their wounds';
     if (!L.length) return '⚔ The commanders are still reading your defence';
     return '⚔ The commanders adapt — the horde ' + L.join(' · ');
@@ -499,10 +689,11 @@
   const VIS = API.VIS = { bannerScale: 1.55, tintA: .075, pathA: .32 };
   const HUES = ['226,208,170', '176,156,214', '206,128,96', '156,186,132'];
   const PATHC = { main: '232,218,186', flank: '240,160,100', pincer: '228,96,84', feint: '244,196,110', herald: '214,206,186' };
-  API.pathKind = g => g.role === 'feint' ? 'feint' : g.tactics.includes('pincer') ? 'pincer' : g.tactics.includes('flank') ? 'flank' : g.herald ? 'herald' : 'main';
+  Object.assign(PATHC, { siege: '214,122,72', screen: '236,204,128', charge: '228,96,84' });
+  API.pathKind = g => g.arole ? (g.charge ? 'charge' : g.arole === 'siege' ? 'siege' : g.arole === 'screen' ? 'screen' : g.arole === 'wing' && g.arole2 === 'flank' ? 'flank' : 'main') : g.role === 'feint' ? 'feint' : g.tactics.includes('pincer') ? 'pincer' : g.tactics.includes('flank') ? 'flank' : g.herald ? 'herald' : 'main';
   function pathPoints(g) { const c = g.cmd, B = G.base; if (!c || !B) return null; const pts = [[c.x, c.y]]; let lx = c.x, ly = c.y;
     if ((g.state === 'march' || g.state === 'retreat') && g.route) { for (let i = g.ri; i < g.route.length && pts.length < 60; i++) { const p = g.route[i]; if (Math.hypot(p.x - lx, p.y - ly) >= 48 || i === g.route.length - 1) { pts.push([p.x, p.y]); lx = p.x; ly = p.y; } } }
-    if (g.state === 'retreat') return pts.length > 1 ? pts : null;
+    if (g.state === 'retreat' || (g.army && g.state === 'march')) return pts.length > 1 ? pts : null; // army formations: the arrow ends at their post
     const tg = g.state === 'advance' && g.target ? g.target : null; let ex, ey;
     if (tg) { ex = tg.x; ey = tg.y; } else { const dx = B.x - lx, dy = B.y - ly, d = Math.hypot(dx, dy) || 1, k = Math.min(.55, 260 / d + .2); ex = lx + dx * k; ey = ly + dy * k; }
     if (Math.hypot(ex - lx, ey - ly) > 30) pts.push([ex, ey]); return pts.length > 1 ? pts : null; }
@@ -511,7 +702,7 @@
     ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     const line = () => { ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]); };
     line(); ctx.strokeStyle = 'rgba(10,6,4,.3)'; ctx.lineWidth = 11; ctx.stroke();
-    line(); ctx.strokeStyle = `rgba(${col},${a})`; ctx.lineWidth = 4; if (kind === 'feint') ctx.setLineDash([14, 12]); ctx.lineDashOffset = -t * 30; ctx.stroke(); ctx.setLineDash([]);
+    line(); ctx.strokeStyle = `rgba(${col},${a})`; ctx.lineWidth = 4; if (kind === 'feint' || kind === 'screen') ctx.setLineDash([14, 12]); ctx.lineDashOffset = -t * 30; ctx.stroke(); ctx.setLineDash([]);
     // marching chevrons along the path (bone notches), drifting forward
     let acc = (t * 40) % 80; ctx.strokeStyle = `rgba(${col},${a * 1.4})`; ctx.lineWidth = 2.5;
     for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], L = Math.hypot(x1 - x0, y1 - y0); if (!L) continue; const ux = (x1 - x0) / L, uy = (y1 - y0) / L;
@@ -526,21 +717,29 @@
     const hue = g.role === 'feint' ? PATHC.feint : HUES[g.id % HUES.length]; const gr = ctx.createRadialGradient(mx, my, rr * .2, mx, my, rr);
     gr.addColorStop(0, `rgba(${hue},${VIS.tintA})`); gr.addColorStop(.75, `rgba(${hue},${VIS.tintA * .6})`); gr.addColorStop(1, `rgba(${hue},0)`);
     ctx.save(); ctx.fillStyle = gr; ctx.beginPath(); ctx.ellipse(mx, my, rr, rr * .8, 0, 0, 7); ctx.fill(); ctx.restore(); API.tintDraws = (API.tintDraws || 0) + 1; }
+  // holding formations: a thin bone 'halt line' just ahead of the front rank (no arrow while they wait)
+  function drawHalt(g) { if (!g.slots || !g.members.length) return; let fmax = 0, wmax = 0; for (const o of g.slots.values()) { fmax = Math.max(fmax, o[0]); wmax = Math.max(wmax, Math.abs(o[1])); }
+    const f = fmax + 30, w = wmax + 22, nx = -g.hy, ny = g.hx, cx = g.ax + g.hx * f, cy = g.ay + g.hy * f; API.haltDraws = (API.haltDraws || 0) + 1;
+    ctx.save(); ctx.lineCap = 'round'; const seg = (a) => { ctx.beginPath(); ctx.moveTo(cx - nx * w, cy - ny * w); ctx.lineTo(cx + nx * w, cy + ny * w); for (const s of [-1, 1]) { ctx.moveTo(cx + s * nx * w, cy + s * ny * w); ctx.lineTo(cx + s * nx * w - g.hx * 9, cy + s * ny * w - g.hy * 9); } ctx.strokeStyle = a; };
+    seg('rgba(10,6,4,.3)'); ctx.lineWidth = 6; ctx.stroke(); seg(`rgba(${API.pathKind(g) === 'siege' ? PATHC.siege : PATHC.main},.34)`); ctx.lineWidth = 2.4; ctx.stroke(); ctx.restore(); }
   function drawGroups(t) {
     for (const g of groups.values()) { const c = g.cmd; if (!c || !c.alive || g.state === 'done' || g.state === 'broken') continue;
       if (!c.vis && !g.members.some(z => z.vis)) continue; // nothing through the fog
-      if (g.state !== 'engage') { drawTint(g); if (g.state !== 'muster') { const pts = pathPoints(g); if (pts) drawPath(g, pts, t); } }
+      if (g.state !== 'engage') { drawTint(g); if (g.state === 'hold') drawHalt(g); else if (g.state !== 'muster' && g.state !== 'rejoin') { const pts = pathPoints(g); if (pts) drawPath(g, pts, t); } }
       // marching banner (drawn standard, no text) + bark
-      const lean = g.state === 'march' || g.state === 'advance' ? Math.max(-.14, Math.min(.14, g.hx * .14)) : 0;
-      ctx.save(); const bTop = drawStandard(c.x, c.y, c.r, t, g.herald ? 'herald' : g.role, lean, 1, g.recov); const y0 = bTop - 6; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+      const lean = g.state === 'march' || g.state === 'advance' ? Math.max(-.14, Math.min(.14, g.hx * .14)) * (g.charge ? 1.8 : 1) : 0;
+      const role = g.arole ? (g.arole === 'line' ? 'marshal' : g.arole) : g.herald ? 'herald' : g.role, sc = role === 'marshal' ? 1.3 : g.arole ? .86 : 1;
+      ctx.save(); const bTop = drawStandard(c.x, c.y, c.r, t, role, lean, 1, g.recov, sc, g.raiseT > 0 ? g.raiseT : 0); const y0 = bTop - 6; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
       if (g.barkT > 0 && g.barkTxt) { ctx.globalAlpha = Math.min(1, g.barkT); ctx.font = 'bold 12px sans-serif'; const bw = ctx.measureText(g.barkTxt).width + 14; ctx.fillStyle = 'rgba(20,10,8,.8)'; ctx.fillRect(c.x - bw / 2, y0 - 34, bw, 18); ctx.fillStyle = '#ffd9a0'; ctx.fillText(g.barkTxt, c.x, y0 - 21); }
       ctx.restore(); }
   }
   // bone-and-stone war standard: femur pole, vertebra crossbar, tattered dark cloth with a pale skull sigil.
   // tilt (radians) and alpha are for the falling banner. Returns the top y.
   function bannerH(r) { return Math.max(34, Math.min(62, r * 1.7 + 14)); }
-  function drawStandard(x, y, r, t, role, tilt, alpha, recov) {
-    API.bannerDraws = (API.bannerDraws || 0) + 1; const H = bannerH(r), px = x + r * .55, py = y - r * .25; const SC = VIS.bannerScale * Math.max(1, Math.min(1.5, 1 / (cam.z || 1))); const top = py - H * SC;
+  function drawStandard(x, y, r, t, role, tilt, alpha, recov, scMul, raise) {
+    API.bannerDraws = (API.bannerDraws || 0) + 1; const H = bannerH(r), px = x + r * .55; let py = y - r * .25; const SC = VIS.bannerScale * Math.max(1, Math.min(1.5, 1 / (cam.z || 1))) * (scMul || 1) * (raise ? 1 + .14 * Math.min(1, raise) : 1);
+    if (raise) py -= 14 * Math.min(1, raise) * Math.abs(Math.sin(raise * 5)) + 6 * Math.min(1, raise); const top = py - H * SC;
+    if (role) API.roleDraws = Object.assign(API.roleDraws || {}, { [role]: ((API.roleDraws || {})[role] || 0) + 1 });
     ctx.save(); ctx.translate(px, py); if (tilt) ctx.rotate(tilt); ctx.scale(SC, SC); ctx.globalAlpha *= alpha;
     ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(0, 2, 5, 2, 0, 0, 7); ctx.fill();
     // pole (femur): bone shaft with knobs, dark outline
@@ -551,11 +750,16 @@
     const cw = Math.min(16, 9 + r * .2), cy = -H + 4; ctx.strokeStyle = 'rgba(20,14,10,.85)'; ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(-1, cy); ctx.lineTo(cw + 1, cy); ctx.stroke();
     ctx.fillStyle = '#c4b694'; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.ellipse(1.5 + i * (cw - 1) / 2, cy, 2.3, 1.7, 0, 0, 7); ctx.fill(); }
     // cloth: hangs from the crossbar, sways, tattered tail
-    const ch = H * .52, sw = Math.sin(t * 2.2 + x * .01) * 1.8; const base = role === 'feint' ? [92, 72, 48] : role === 'herald' ? [98, 66, 34] : recov ? [70, 62, 56] : [104, 22, 26];
+    const ch = H * .52, sw = Math.sin(t * 2.2 + x * .01) * 1.8; const base = role === 'feint' ? [92, 72, 48] : role === 'herald' ? [98, 66, 34] : role === 'marshal' ? [128, 16, 20] : role === 'siege' ? [98, 58, 26] : role === 'wing' ? [68, 42, 96] : role === 'screen' ? [108, 88, 44] : recov ? [70, 62, 56] : [104, 22, 26];
     ctx.beginPath(); ctx.moveTo(1, cy + 1); ctx.lineTo(cw, cy + 1);
     ctx.lineTo(cw + sw * .6, cy + ch * .75); ctx.lineTo(cw * .78 + sw, cy + ch); ctx.lineTo(cw * .55 + sw * .8, cy + ch * .82); ctx.lineTo(cw * .32 + sw * .9, cy + ch * 1.05); ctx.lineTo(1 + sw * .5, cy + ch * .86); ctx.closePath();
     const gr = ctx.createLinearGradient(0, cy, 0, cy + ch); gr.addColorStop(0, `rgb(${base[0]},${base[1]},${base[2]})`); gr.addColorStop(1, `rgb(${base[0] * .45 | 0},${base[1] * .45 | 0},${base[2] * .45 | 0})`);
-    ctx.fillStyle = gr; ctx.fill(); ctx.strokeStyle = 'rgba(15,10,8,.9)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = gr; ctx.fill(); ctx.strokeStyle = role === 'marshal' ? '#d8b25a' : 'rgba(15,10,8,.9)'; ctx.lineWidth = role === 'marshal' ? 1.3 : 1; ctx.stroke();
+    if (role === 'marshal') { // horned crossbar: two curved bone horns, and a gold fringe on the cloth
+      ctx.strokeStyle = 'rgba(20,14,10,.85)'; ctx.lineWidth = 3; for (const sgn of [-1, 1]) { const hx = sgn < 0 ? -1 : cw + 1; ctx.beginPath(); ctx.moveTo(hx, cy); ctx.quadraticCurveTo(hx + sgn * 7, cy - 2, hx + sgn * 6, cy - 9); ctx.stroke(); }
+      ctx.strokeStyle = '#e4d6b4'; ctx.lineWidth = 1.6; for (const sgn of [-1, 1]) { const hx = sgn < 0 ? -1 : cw + 1; ctx.beginPath(); ctx.moveTo(hx, cy); ctx.quadraticCurveTo(hx + sgn * 7, cy - 2, hx + sgn * 6, cy - 9); ctx.stroke(); }
+      ctx.fillStyle = '#d8b25a'; for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(2 + i * (cw - 3) / 3, cy + 2.2, .9, 0, 7); ctx.fill(); } }
+    else if (role === 'siege' || role === 'wing' || role === 'screen') { ctx.fillStyle = 'rgba(216,178,90,.75)'; ctx.beginPath(); ctx.arc(cw * .5, cy + 1.6, 1, 0, 7); ctx.fill(); } // sub-banner: the Marshal's gold stud
     // skull sigil
     const sx = cw * .52 + sw * .45, sy = cy + ch * .38, k = Math.min(1.25, .75 + r * .012);
     ctx.fillStyle = 'rgba(226,216,190,.9)'; ctx.beginPath(); ctx.arc(sx, sy, 2.9 * k, Math.PI, 0); ctx.lineTo(sx + 2.1 * k, sy + 2.4 * k); ctx.lineTo(sx - 2.1 * k, sy + 2.4 * k); ctx.closePath(); ctx.fill();
@@ -567,6 +771,9 @@
   API.drawStandard = drawStandard;
   function drawFx(t) { for (const f of fx) { if (!inView(f.x, f.y, 120)) continue; const k = f.t / f.dur;
       if (f.k === 'fall') { const tilt = f.dir * Math.min(1.45, Math.pow(Math.min(1, f.t / .7), 2) * 1.45); drawStandard(f.x, f.y, f.r, t, f.role, tilt, k < .6 ? 1 : 1 - (k - .6) / .4, f.recov); }
+      else if (f.k === 'horn') { ctx.save(); for (let i = 0; i < 3; i++) { const q = k * 1.4 - i * .2; if (q <= 0 || q >= 1) continue; const rr = f.r + 14 + q * 150;
+          ctx.strokeStyle = `rgba(${i ? '236,196,112' : '232,110,80'},${.55 * (1 - q)})`; ctx.lineWidth = 3 - i * .6; ctx.beginPath(); ctx.ellipse(f.x, f.y, rr, rr * .55, 0, 0, 7); ctx.stroke(); }
+        ctx.restore(); }
       else if (f.k === 'bounty') { ctx.save(); const rr = f.r + 10 + k * 46; ctx.strokeStyle = `rgba(232,200,120,${.5 * (1 - k)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(f.x, f.y, rr, rr * .5, 0, 0, 7); ctx.stroke();
         for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283 + f.x * .01, d = f.r * .5 + k * 22, h = k * (30 + (i % 3) * 12);
           ctx.fillStyle = i % 3 ? `rgba(255,214,110,${.8 * (1 - k)})` : `rgba(230,222,200,${.8 * (1 - k)})`; ctx.beginPath(); ctx.arc(f.x + Math.cos(a) * d, f.y + Math.sin(a) * d * .5 - h, 1.8, 0, 7); ctx.fill(); }

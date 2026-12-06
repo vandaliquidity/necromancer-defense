@@ -1,5 +1,5 @@
 'use strict';
-// v5.8.8 officer armour: gold epaulettes and heavier plate that grow with rank.
+// v5.8.10 officer armour (v2 of v5.8.8): dark plate and deep red capes with gold only as trim; armoured mage robes with escalating baked staffs.
 // Tier 1-6 = 2LT, LT, CPT, MAJ, LTC, COL for minions (rank 10-15); the Necromancer wears the same six tiers at hero levels 5/9/13/17/21/25.
 // The art is baked offline (tools/baker/officers.py -> assets/officers/<unit>.webp): per unit, tier and heading a transparent armour layer
 // that is composited with the body sprite (back layer under it: capes; front layer over it). Derived from u.rank / hero.level only,
@@ -35,31 +35,45 @@
     const dx = x - d.ax * sp, dy = y + r * .35 - d.ay * sp, di = ((Math.round(fc / (Math.PI / 4)) % 8) + 8) % 8;
     const row = (tier - 1) * 2 + (part === 'back' ? 1 : 0);
     ctx.drawImage(s.img, di * m.w, row * m.h, m.w, m.h, dx + m.ox * f * sp, dy + m.oy * f * sp, m.w * f * sp, m.h * f * sp);
+    if (part === 'front' && m.tip && tier >= 3 && !lowmem() && typeof drawGlow === 'function') {   // soul-gem / crystal glow follows the baked staff tip
+      const tp = m.tip[tier - 1][di], gx = dx + tp[0] * f * sp, gy = dy + tp[1] * f * sp, pl = 1 + Math.sin((G.time || 0) * 3 + u.x) * .12;
+      ctx.globalCompositeOperation = 'lighter';
+      drawGlow(gx, gy + (tier >= 6 ? 3 : 1.5), (tier >= 6 ? 13 : 8) * pl, tier >= 6 ? 'rgba(176,110,255,.30)' : 'rgba(110,255,200,.26)');
+      ctx.globalCompositeOperation = 'source-over';
+    }
     return true;
   }
   // golem (no body sprite): canvas set drawn in the unit's rotated frame, enough to read as gold epaulettes + plate
   function golem(u, tier, part) {
     const r = u.r, g = ctx; g.save(); g.translate(u.x, u.y); g.rotate(faceOf(u));
+    const steel = '#2c2f3c', hi = '#4a4f62', gold = '#c8962e', red = '#8a1228';
     if (part === 'back') {
-      if (tier >= 4) { g.fillStyle = '#4a0f24'; g.strokeStyle = '#c99a3c'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(-r * .5, -r * .9); g.lineTo(-r * (1.5 + (tier >= 6 ? .4 : 0)), -r * 1.15); g.lineTo(-r * (1.5 + (tier >= 6 ? .4 : 0)), r * 1.15); g.lineTo(-r * .5, r * .9); g.closePath(); g.fill(); g.stroke(); }
+      // red cape: half-cape (one shoulder) at 2LT, then full, longer, wider, lined
+      const len = r * (.9 + .22 * tier), wid = r * (tier === 1 ? .6 : 1.0 + .06 * tier), oy = tier === 1 ? -r * .5 : 0;
+      g.fillStyle = red; g.beginPath(); g.moveTo(-r * .45, oy - wid * .6); g.lineTo(-r * .45 - len, oy - wid); g.lineTo(-r * .45 - len, oy + wid); g.lineTo(-r * .45, oy + wid * .6); g.closePath(); g.fill();
+      if (tier >= 4) { g.fillStyle = '#2a0a14'; g.fillRect(-r * .45 - len, oy - wid, 3, wid * 2); }
+      if (tier >= 5) { g.fillStyle = gold; g.fillRect(-r * .45 - len - 1, oy - wid, 1.5, wid * 2); }
     } else {
-      const gold = '#d6a63e', dk = '#2e2f3a';
+      g.fillStyle = steel; g.strokeStyle = '#0c0d12'; g.lineWidth = 1;
+      g.beginPath(); g.ellipse(r * .2, 0, r * .5, r * .62, 0, 0, 7); g.fill(); g.stroke();      // breastplate
+      if (tier >= 4) { g.fillStyle = red; g.fillRect(r * .5, -r * .2, r * .5, r * .4); }          // tabard
       for (const sd of [-1, 1]) {
         const cy = sd * r * .95;
-        if (tier >= 2) { g.fillStyle = dk; g.strokeStyle = gold; g.lineWidth = 1.5; g.beginPath(); g.ellipse(0, cy, r * .5, r * .5, 0, 0, 7); g.fill(); g.stroke(); }
-        g.fillStyle = gold; g.beginPath(); g.ellipse(0, cy, r * (tier >= 2 ? .3 : .4), r * (tier >= 2 ? .3 : .38), 0, 0, 7); g.fill();
-        if (tier >= 5) { g.beginPath(); g.moveTo(r * .1, cy - 3); g.lineTo(r * .65, cy); g.lineTo(r * .1, cy + 3); g.fill(); }
+        g.fillStyle = steel; g.beginPath(); g.ellipse(0, cy, r * (tier >= 2 ? .5 : .36), r * (tier >= 2 ? .5 : .36), 0, 0, 7); g.fill(); g.stroke();
+        if (tier >= 2) { g.fillStyle = hi; g.beginPath(); g.ellipse(-r * .05, cy - sd * r * .05, r * .3, r * .3, 0, 0, 7); g.fill(); g.strokeStyle = gold; g.lineWidth = .8; g.beginPath(); g.ellipse(0, cy, r * .5, r * .5, 0, 0, 7); g.stroke(); g.strokeStyle = '#0c0d12'; g.lineWidth = 1; }
+        g.fillStyle = gold; for (let j = -1; j <= 1; j++) g.fillRect(r * .15 * j - 1, cy + sd * r * (tier >= 2 ? .5 : .36), 2, 2);   // fringe
+        if (tier >= 5) { g.fillStyle = steel; g.beginPath(); g.moveTo(r * .1, cy - 3); g.lineTo(r * .7, cy); g.lineTo(r * .1, cy + 3); g.fill(); }
       }
-      if (tier >= 1) { g.fillStyle = dk; g.strokeStyle = gold; g.lineWidth = 1.5; g.beginPath(); g.ellipse(r * .25, 0, r * .45, r * .55, 0, 0, 7); g.fill(); g.stroke(); }
-      if (tier >= 3) { g.fillStyle = gold; g.fillRect(r * .35, -r * .12, r * .55, r * .24); }
-      if (tier >= 6) { g.strokeStyle = gold; g.lineWidth = 2; g.beginPath(); g.ellipse(0, 0, r * .8, r * 1.2, 0, 0, 7); g.stroke(); }
+      if (tier >= 3) { g.fillStyle = steel; g.fillRect(r * .5, -r * .5, r * .22, r); }
+      g.fillStyle = gold; g.fillRect(r * .66, -1.5, 3, 3);                                          // buckle
+      if (tier >= 6) { g.strokeStyle = gold; g.lineWidth = 1; g.beginPath(); g.ellipse(0, 0, r * .85, r * 1.15, 0, 0, 7); g.stroke(); }
     }
     g.restore();
   }
   function glow(u, tier, t) {
-    if (tier < 5 || lowmem() || typeof drawGlow !== 'function') return;
-    const a = tier >= 6 ? .2 + Math.sin(t * 2.2 + u.x) * .05 : .11;
-    ctx.globalCompositeOperation = 'lighter'; drawGlow(u.x, u.y - u.r * .6, u.r * (tier >= 6 ? 2.6 : 2.1), 'rgba(255,196,86,' + a.toFixed(2) + ')'); ctx.globalCompositeOperation = 'source-over';
+    if (tier < 6 || lowmem() || typeof drawGlow !== 'function') return;
+    const a = .07 + Math.sin(t * 2.2 + u.x) * .025;
+    ctx.globalCompositeOperation = 'lighter'; drawGlow(u.x, u.y - u.r * .6, u.r * (tier >= 6 ? 2.6 : 2.1), 'rgba(255,170,90,' + a.toFixed(2) + ')'); ctx.globalCompositeOperation = 'source-over';
   }
   function motes(u) {
     const dt = G.time - (u._promoAt === undefined ? -9 : u._promoAt); if (!(dt >= 0 && dt < 1.5)) return;
