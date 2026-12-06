@@ -483,7 +483,7 @@
     const A = G.cmdAdapt; const L = (A && A.active ? A.active : []).filter(a => a.k !== 'veterans').map(a => a.txt);
     if (p.recovery) return '☠ Scavengers regroup — the commanders lick their wounds';
     if (!L.length) return '⚔ The commanders are still reading your defence';
-    return '⚔ The commanders adapt: they ' + L.join(' · ');
+    return '⚔ The commanders adapt — the horde ' + L.join(' · ');
   }
   API.waveIntelText = waveIntelText;
   function showWaveIntel(p) { const txt = waveIntelText(p); if (!txt) return; ensureUI(); const el = document.getElementById('cmdIntelC'); if (!el) return;
