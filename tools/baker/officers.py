@@ -32,7 +32,7 @@ def m_steel(ctx):
     """blackened plate steel: blue-grey, brushed variance, worn edges lighter."""
     n = len(ctx['P']); Pp = ctx['P']
     g = fbm(Pp * np.array([.5, .5, 1.1]), 3, 301); w = sstep(.62, .82, fbm(Pp * .9 + 4, 3, 302))
-    a = mix(col('#191b25', n), col('#636a82', n), np.clip(.1 + .85 * g, 0, 1))
+    a = mix(col('#14151d', n), col('#555b72', n), np.clip(.1 + .85 * g, 0, 1))
     return mix(a, col('#9aa2bc', n), w * .3), None, None
 
 
@@ -184,7 +184,8 @@ def build(u, tier, part, name=None):
         for s in (-1, 1):   # epaulettes: steel plate, small gold fringe
             add(m.sphere, (0, s * (sw + .7 * k ** .5), ez), (4.8 * k, 5.4 * k, t_(2.2)), 'steel')
             for j in (-1, 0, 1): add(m.sphere, (j * 1.4 * k, s * (sw + 3.0 * k), ez - t_(1.2)), .7 * k ** .6, 'goldb')
-        if robe:   # long red tabard hanging over the robe
+        if robe:   # red mantle collar over the shoulders (visible from the front) + long red tabard over the robe
+            add(m.cone, (ln * .5, 0, sz + t_(.5)), 2 * hr * 1.7, t_(1.8), .74, 'cape', dy=2 * sw * .8)
             zt = ch_bot - t_(1.0); zb = .8
             add(m.box, (td + .9 * k ** .5 + 1.0, 0, (zt + zb) / 2), (.7, 2 * sw * .62, zt - zb), 'cape', rot=(0, 6, 0))
     if tier >= 2:   # pauldrons: domed shoulder cop with overlapping lames, thin gold rim
