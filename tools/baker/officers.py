@@ -32,8 +32,8 @@ def m_steel(ctx):
     """blackened plate steel: blue-grey, brushed variance, worn edges lighter."""
     n = len(ctx['P']); Pp = ctx['P']
     g = fbm(Pp * np.array([.5, .5, 1.1]), 3, 301); w = sstep(.62, .82, fbm(Pp * .9 + 4, 3, 302))
-    a = mix(col('#101118', n), col('#454a5c', n), np.clip(.1 + .85 * g, 0, 1))
-    return mix(a, col('#7e849a', n), w * .3), None, None
+    a = mix(col('#191b25', n), col('#636a82', n), np.clip(.1 + .85 * g, 0, 1))
+    return mix(a, col('#9aa2bc', n), w * .3), None, None
 
 
 def m_goldb(ctx):
@@ -186,7 +186,7 @@ def build(u, tier, part, name=None):
             for j in (-1, 0, 1): add(m.sphere, (j * 1.4 * k, s * (sw + 3.0 * k), ez - t_(1.2)), .7 * k ** .6, 'goldb')
         if robe:   # long red tabard hanging over the robe
             zt = ch_bot - t_(1.0); zb = .8
-            add(m.box, (td + .9 * k ** .5 + 1.0, 0, (zt + zb) / 2), (.7, 2 * sw * .46, zt - zb), 'cape', rot=(0, 6, 0))
+            add(m.box, (td + .9 * k ** .5 + 1.0, 0, (zt + zb) / 2), (.7, 2 * sw * .62, zt - zb), 'cape', rot=(0, 6, 0))
     if tier >= 2:   # pauldrons: domed shoulder cop with overlapping lames, thin gold rim
         for s in (-1, 1):
             y = s * (sw + 1.2 * k ** .5)
@@ -208,10 +208,11 @@ def build(u, tier, part, name=None):
             add(m.cyl, (ln, 0, hz + hr * .0), 2 * hr * 1.12, hr * .4, 'steel')
             add(m.cyl, (ln, 0, hz + hr * .25), 2 * hr * 1.13, .3, 'goldb')
             add(m.box, (ln, 0, hz + hr * 1.2), (hr * 1.4, .8 * k ** .5, hr * .5), 'steel')
-    if tier >= 4:   # red tabard under the plate (all units), tall red crest on helmed units, third lame
-        if not robe:
-            zt = ch_bot - t_(.9); zb = max(1.0, hip * .3)
-            add(m.box, (td + .8 * k ** .5, 0, (zt + zb) / 2), (.7, 2 * sw * .5, zt - zb), 'cape', rot=(0, 2, 0))
+    if tier >= 1 and not robe:   # red tabard hanging from the belt (short at first, to the knees by MAJ)
+        zt = ch_bot - t_(.9); zb = max(1.0, hip * (.55 if tier < 4 else .25))
+        add(m.box, (td + .8 * k ** .5, 0, (zt + zb) / 2), (.7, 2 * sw * (.5 if tier < 4 else .56), zt - zb), 'cape', rot=(0, 2, 0))
+        if tier >= 5: add(m.box, (td + 1.1 * k ** .5, 0, zb + .2), (.4, 2 * sw * .6, .35), 'goldb', rot=(0, 2, 0))
+    if tier >= 4:   # tall red crest on helmed units, third lame
         if u['helm']:
             for i in range(4):
                 add(m.box, (ln - hr * .6 + i * hr * .55, 0, hz + hr * 1.55 + (1 - abs(i - 1.5) / 1.5) * hr * .5), (hr * .62, 1.0 * k ** .5, hr * .85), 'cape', rot=(0, (i - 1.5) * -16, 0))

@@ -72,8 +72,8 @@
   }
   function glow(u, tier, t) {
     if (tier < 5 || lowmem() || typeof drawGlow !== 'function') return;
-    const a = tier >= 6 ? .15 + Math.sin(t * 2.2 + u.x) * .04 : .08;
-    ctx.globalCompositeOperation = 'lighter'; drawGlow(u.x, u.y - u.r * .6, u.r * (tier >= 6 ? 2.6 : 2.1), 'rgba(255,120,70,' + a.toFixed(2) + ')'); ctx.globalCompositeOperation = 'source-over';
+    const a = tier >= 6 ? .10 + Math.sin(t * 2.2 + u.x) * .03 : .05;
+    ctx.globalCompositeOperation = 'lighter'; drawGlow(u.x, u.y - u.r * .6, u.r * (tier >= 6 ? 2.6 : 2.1), 'rgba(255,170,90,' + a.toFixed(2) + ')'); ctx.globalCompositeOperation = 'source-over';
   }
   function motes(u) {
     const dt = G.time - (u._promoAt === undefined ? -9 : u._promoAt); if (!(dt >= 0 && dt < 1.5)) return;
