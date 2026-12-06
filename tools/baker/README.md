@@ -94,3 +94,12 @@ The tracer supports Windows binary stdout. On Windows without gcc, an optional r
 ### Editable 3D export
 
 `soul_cart_detail.py` contains the shared refined geometry used by both the sprite baker and the editable model. `python tools/baker/export_soul_cart.py` converts it into `models/soul-cart/reliquary.glb`, a static OBJ/MTL/texture bundle and a self-contained WebGL preview. The GLB includes separate horse/cart meshes, all eight trophy families, three attachment sockets, embedded UV-mapped aged-bone/metal/cloth textures and a morph-target procession loop. No compiler or Blender installation is required. See `models/soul-cart/README.md` for units, editing notes and validation.
+
+## v5.8.8: officer armour layers
+
+- `officers.py` bakes `assets/officers/<unit>.webp` (+ `manifest.json/js`, `window.OFFICER_ART`) for warrior, mage, archer, runner, colossus and the Necromancer
+  (`python3 tools/baker/officers.py [unit ...]`, ~5 s; `--preview out.png unit [tiers]` overlays it on the body sprite).
+  The unit bodies stay the old 8-direction sprites, so each unit gets a transparent *armour layer* per tier (1-6 = 2LT..COL) and heading:
+  pieces (gold epaulettes, steel breastplate, pauldrons, faulds, helm band and crest, sash, cape, filigree, mantle) are modelled around an
+  invisible proxy body that occludes their far side and ray-traced with the shared sun/AO. Sheet row = (tier-1)*2 + (0 front / 1 back), column = heading.
+  `UNITS` holds each body's proportions (calibrated by overlay). Runtime: `officer-art.js` (back layer, body, front layer, glow at LTC/COL, promotion motes).

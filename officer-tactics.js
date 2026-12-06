@@ -218,7 +218,7 @@
   if(flight)ctx.restore();
  };
  function drawUniform(u,part='all'){
-  if(!eligible(u))return;const tier=u.rank>=15?2:1,color=roles[u.specialisation]?.color||(u.utype==='mage'?'#b79ad4':'#a6b7c7'),top=old.top(u),y=u.y-(typeof wallLift==='function'?wallLift(u):0);
+  if(!eligible(u)||(window.OFFICER_ART_API&&OFFICER_ART_API.covers(u)))return;const tier=u.rank>=15?2:1,color=roles[u.specialisation]?.color||(u.utype==='mage'?'#b79ad4':'#a6b7c7'),top=old.top(u),y=u.y-(typeof wallLift==='function'?wallLift(u):0);
   const key=u.utype+':'+tier+':'+color;let entry=art.get(key);
   if(!entry){
    const back=mkCanvas(48,64),front=mkCanvas(48,64),b=back.getContext('2d'),f=front.getContext('2d');
