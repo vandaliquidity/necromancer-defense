@@ -1534,7 +1534,7 @@
   };
   Object.assign(window.__game,{
     siege:{VERSION,LIMITS,MISSIONS,SIGHT,LANDMARKS,REGIONS,LOOT_ODDS,TRAIN,fortressApproach,workshopAction,exchangeCost,lootRarity,encampmentTick,dispatchCaravan,caravanTick,general,heal,queue,spawnRecruit,spawnEngine,loadPassengers,unload,commandGenerals,regroup,nextStronghold,enemyThink,refreshUI,completeSiege,
-      get routeCacheSize(){return routes.size;},get topology(){return topology;}},
+      get routeCacheSize(){return routes.size;},get topology(){return topology;},get targeting(){return !!targetMode;}},
     act2Carry,goAct2,startGame:(...a)=>startGame(...a),maxRevived,serialize:()=>serializeGame(),loadData:d=>loadGameData(d),giveMinionXP:(...a)=>giveMinionXP(...a)
   });
   if(ACT2){

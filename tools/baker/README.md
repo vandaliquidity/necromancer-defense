@@ -93,4 +93,4 @@ The tracer supports Windows binary stdout. On Windows without gcc, an optional r
 
 ### Editable 3D export
 
-`python tools/baker/export_soul_cart.py` converts the authored Reliquary primitives into `models/soul-cart/reliquary.glb`, a static OBJ/MTL bundle and a self-contained WebGL preview. The GLB includes separate horse/cart meshes, all eight trophy families, three attachment sockets, PBR materials and a morph-target procession loop. No compiler or Blender installation is required. See `models/soul-cart/README.md` for units, editing notes and validation.
+`soul_cart_detail.py` contains the shared refined geometry used by both the sprite baker and the editable model. `python tools/baker/export_soul_cart.py` converts it into `models/soul-cart/reliquary.glb`, a static OBJ/MTL/texture bundle and a self-contained WebGL preview. The GLB includes separate horse/cart meshes, all eight trophy families, three attachment sockets, embedded UV-mapped aged-bone/metal/cloth textures and a morph-target procession loop. No compiler or Blender installation is required. See `models/soul-cart/README.md` for units, editing notes and validation.

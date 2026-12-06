@@ -5,9 +5,9 @@
   "sourceScale": 0.02,
   "meshCount": 10,
   "materials": 16,
-  "triangles": 23988,
-  "vertices": 20047,
-  "glbBytes": 2267408,
+  "triangles": 111156,
+  "vertices": 98626,
+  "glbBytes": 11334964,
   "animation": "Procession_Walk, 1.2 seconds, morph targets; no skeletal rig",
   "trophyFamilies": [
     "abomination",

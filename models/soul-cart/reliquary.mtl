@@ -1,83 +1,99 @@
-newmtl dstone
-Kd 0.040915 0.036889 0.051269
+newmtl wood
+Kd 1 1 1
 Ks .25 .25 .25
 Ns 36
+map_Kd textures/wood.png
 
 newmtl plate
-Kd 0.068478 0.061246 0.084376
+Kd 1 1 1
 Ks .25 .25 .25
 Ns 36
-
-newmtl gold
-Kd 0.386429 0.254152 0.08022
-Ks .25 .25 .25
-Ns 36
-
-newmtl cloth
-Kd 0.095307 0.01096 0.024158
-Ks .25 .25 .25
-Ns 36
+map_Kd textures/plate.png
 
 newmtl iron
-Kd 0.03434 0.030713 0.043735
+Kd 1 1 1
 Ks .25 .25 .25
 Ns 36
+map_Kd textures/iron.png
 
-newmtl void
-Kd 0.002428 0.002125 0.003347
+newmtl gold
+Kd 1 1 1
 Ks .25 .25 .25
 Ns 36
+map_Kd textures/gold.png
+
+newmtl cloth
+Kd 1 1 1
+Ks .25 .25 .25
+Ns 36
+map_Kd textures/cloth.png
 
 newmtl bone
-Kd 0.57758 0.508881 0.351533
+Kd 1 1 1
 Ks .25 .25 .25
 Ns 36
+map_Kd textures/bone.png
+
+newmtl void
+Kd 1 1 1
+Ks .25 .25 .25
+Ns 36
+map_Kd textures/void.png
 
 newmtl ley
-Kd 0.238398 0.658375 0.119538
+Kd 1 1 1
 Ks .25 .25 .25
 Ns 36
 Ke 0.22 0.7 0.08
+map_Kd textures/ley.png
 
 newmtl gold_glow
-Kd 0.745404 0.473531 0.132868
+Kd 1 1 1
 Ks .25 .25 .25
 Ns 36
 Ke 0.65 0.35 0.07
+map_Kd textures/gold_glow.png
 
 newmtl violet
-Kd 0.401978 0.162029 0.679542
+Kd 1 1 1
 Ks .25 .25 .25
 Ns 36
 Ke 0.38 0.12 0.65
+map_Kd textures/violet.png
 
-newmtl wood
-Kd 0.066626 0.033105 0.024158
+newmtl vcloth
+Kd 1 1 1
 Ks .25 .25 .25
 Ns 36
+map_Kd textures/vcloth.png
 
 newmtl hide
-Kd 0.152926 0.135633 0.088656
+Kd 1 1 1
 Ks .25 .25 .25
 Ns 36
+map_Kd textures/hide.png
 
 newmtl shroud
-Kd 0.08022 0.090842 0.056128
+Kd 1 1 1
 Ks .25 .25 .25
 Ns 36
+map_Kd textures/shroud.png
 
 newmtl ember
-Kd 0.665387 0.198069 0.07036
+Kd 1 1 1
 Ks .25 .25 .25
 Ns 36
 Ke 0.6 0.15 0.03
+map_Kd textures/ember.png
 
 newmtl whale
-Kd 0.043735 0.07036 0.08022
+Kd 1 1 1
 Ks .25 .25 .25
 Ns 36
+map_Kd textures/whale.png
 
 newmtl fur
-Kd 0.029557 0.024158 0.031896
+Kd 1 1 1
 Ks .25 .25 .25
 Ns 36
+map_Kd textures/fur.png

@@ -119,13 +119,13 @@ Impacts use lightweight 2D velocity, mass, short airborne poses and bounded cont
 
 From wave four, Act I alternates swarm, armour, fast, ranged and mixed doctrines. Nonmixed waves favour one type (~75%) while retaining support troops and scheduled bosses. The HUD previews a doctrine and tower/officer counters. Act II camp doctrines persist in saves and appear on scouted camp hover; finite-reserve sorties vary composition without adding periodic Act I waves. Existing deployed camp guards retain their identities. Full player runs are still needed to tune these matchups and the smaller-army economy.
 
-### Reliquary of the Vanquished
-
 ### Playability feedback
 
 `battle-feedback.js` records the pause state when Skills opens and restores it when Skills closes. Selection cards occupy a scrollable slot in the bottom HUD, replacing the inventory while shown, and empty-ground clicks clear selection. They hide during building placement. Respite controls are compact and remain inside the top bar.
 
 Failed build clicks show a persistent, nonblocking reason without charging gold. Clicking a locked tower cancels the previous placement tool, preventing the following map click from placing the previously selected tower. Friendly tower/economy attacks create a clickable top-bar alert and bounded minimap pulses. In Act I, the opening four seconds of a new attack episode have a damage budget of 18% maximum HP immediately plus 12% per elapsed second; sustained attacks after that remain unthrottled. The episode resets after eight seconds without damage. Walls and the Necropolis retain their existing behaviour. This provides an initial response window rather than permanent damage immunity.
+
+### Reliquary of the Vanquished
 
 At hero level five, a scouted boss corpse offers **Revive fighter** or **Absorb soul**, through its selection panel or the top-bar **Reliquary** button. Bring the Necromancer within 360 pixels. Either choice consumes the corpse and all mana, requires at least 80% mana and uses the shared revival cooldown. Absorption works when revived-boss slots are full; the corpse cannot subsequently be revived, including through a stale reference. Enemy campaign generals still do not leave revivable corpses.
 
@@ -135,4 +135,4 @@ All trophy families are retained, with up to three active near the army. Change 
 
 Destroying the cart switches its auras off and leaves a saved wreck. Bring the Necromancer within 160 to recover its trophies, then return to the Necropolis and rebuild for 300 gold, plus 75 per previous rebuild. The heads survive. Marching to the next map recovers any remaining old-map wreck so trophies cannot become stranded on an inaccessible map.
 
-The concept and exact image-generation prompt are in `concept-art/soul-cart/`. The gameplay graphics are independently authored in `tools/baker/soul_cart.py`: eight headings, four movement frames, eight directional head families and a wreck, totalling about 7.2 MiB decoded. Sprites load only when the cart is owned. The concept illustration is never loaded by the game. `soul-cart-directions.png`, `soul-cart-gameplay.png` and `soul-cart-trophies.png` are rendered previews, not the concept illustration.
+The concept and exact image-generation prompt are in `concept-art/soul-cart/`. The refined sculpt is shared in `tools/baker/soul_cart_detail.py`; both `soul_cart.py` and the GLB exporter use it. It adds a descending ribcage, jointed horse legs, recessed eye sockets, linked chains, ragged mourning cloth, curved wheelwork and a broken crown. The game art has eight headings, four movement frames, eight directional head families and a wreck, totalling about 6.9 MiB decoded. Sprites load only when the cart is owned; the detailed GLB and its embedded surface textures are not loaded during play. `soul-cart-directions.png`, `soul-cart-gameplay.png` and `soul-cart-trophies.png` are actual rendered previews.

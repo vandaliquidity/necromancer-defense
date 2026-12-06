@@ -32,7 +32,7 @@
   const result=old.build(type);dock();return result;
  };
  leftClick=function(x,y,shift){
-  const building=G.mode==='placeBase'?'base':G.build,w=screenToWorld(x,y),special=G.aim||G.amove||G.fortPlace;
+  const building=G.mode==='placeBase'?'base':G.build,w=screenToWorld(x,y),special=G.aim||G.amove||G.fortPlace||window.__game?.siege?.targeting;
   if(building&&!special&&TOWERS[building]){
    const D=TOWERS[building];let tx=Math.floor(w.x/T-D.size/2+.5),ty=Math.floor(w.y/T-D.size/2+.5);
    if(building==='harvester'){const well=wellNear(w.x,w.y,110);if(well){tx=well.tx;ty=well.ty;}}
