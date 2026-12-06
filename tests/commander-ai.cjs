@@ -84,7 +84,7 @@ const root=path.resolve(__dirname,'..');
       check(API.groups.size===0||[...API.groups.values()].every(x=>x.wave>=G.wave),'Load clears runtime groups');check(zombies.every(z=>!z.cmdG||API.groups.has(z.cmdG)),'Loaded zombies fight normally');
       check(Array.isArray(G.cmdAdapt.hist),'Adaptation history survives save/load');
       // ---- 7. before wave 15 nothing changes
-      fresh();G.wave=8;G.plan=null;G.counting=true;startWave();check(!G.curPlan.cmd,'Waves before 15 are untouched');
+      fresh();G.wave=6;G.plan=null;G.counting=true;startWave();check(!G.curPlan.cmd,'Waves before 8 are untouched (heralds start at 8, commanders at 15)');
       return res;});
     for(const l of out)console.log('ok -',l);
     assert.deepEqual(errors,[],'page errors: '+errors.join('\n'));
