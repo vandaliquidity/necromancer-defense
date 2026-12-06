@@ -34,7 +34,7 @@ const {chromium}=require('playwright');
    check(veteran.hp>remote.hp,'Only nearby units receive the active Rot King damage protection');
    hashClear(zh);G.time=20;veteran.soulLastHit=0;c.soulLastHit=0;veteran.hp=veteran.maxHp*.5;const hurt=veteran.hp;
    a.auraTick(1);check(veteran.hp>hurt,'Quiet Mending heals injured troops outside combat');
-   veteran.soulLastHit=G.time;const inCombat=veteran.hp;a.auraTick(1);check(veteran.hp===inCombat,'Recent combat suppresses passive healing');
+   veteran.soulLastHit=G.time;const inCombat=veteran.hp;a.auraTick(1);check(Math.abs(veteran.hp-inCombat-veteran.maxHp*a.progression(a.state()).healing)<.001,'Recent combat suppresses trophy healing while the base healing aura remains active');
    const chosen=[...a.state().active],owned=[...a.state().heads];a.state().heads.push({key:'alphaHound',count:1},{key:'leviathan',count:1});a.state().active=['abomination','alphaHound','leviathan'];veteran.stagT=1;veteran.pvx=200;veteran.pvy=100;veteran.cd=1;
    const machine={kind:'u',utype:'assaultTank',engine:true,x:c.x+20,y:c.y,cd:1,maxHp:100,hp:100,dead:false};units.push(machine);a.auraTick(.2);
    check(veteran.stagT<1&&veteran.pvx<200&&veteran.pvy<100,'Abomination support softens existing shove velocity and stagger');

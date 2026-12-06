@@ -786,13 +786,13 @@
       initialiseGeneral(u);
       if(type==='attack')u.command={type:'assault',x:target.x,y:target.y,target};
       else if(type==='move'||type==='amove')u.command={type:type==='amove'?'assault':'defend',x,y};
-      else if(type==='hold'||type==='stop')u.command={type:'defend',x:u.x,y:u.y};
+      else if(type==='hold'||type==='stop'||type==='defend')u.command={type:'defend',x:u.x,y:u.y};
     }}
   };
   function commandGenerals(type,x,y) {
     const list=G.sel.filter(general); if(!list.length)return false;
     const p=freePoint(x,y)||point(x,y);
-    for(const u of list){initialiseGeneral(u);u.command={type,x:p.x,y:p.y};u.navGoal=null;u.commandClock=0;}
+    for(const u of list){initialiseGeneral(u);u.command={type,x:p.x,y:p.y};if(u.order.type==='defend')u.order={type:'hold'};u.navGoal=null;u.commandClock=0;}
     notify(`${list.length} general${list.length>1?'s':''}: ${type}`);return true;
   }
   function generalTick(u,dt) {
@@ -810,14 +810,14 @@
       }
     }
     if(u.rank>=17&&u.healClock<=0){const wounded=squad(u).some(v=>v.hp<v.maxHp*.7);if(wounded||u.hp<u.maxHp*.6)heal(u,true);}
-    const o=u.command;
+    const anchored=u.order.type==='defend';if(anchored)u.command={type:'defend',x:u.order.x,y:u.order.y};const o=u.command;
     if(u.commandClock<=0){
       u.commandClock=.45+Math.random()*.15;
       const enemies=[];hashQuery(zh,u.x,u.y,240,z=>{if(z.alive&&!z.hidden&&!z.siegeStructure)enemies.push(z);});
       const threat=enemies.sort((a,b)=>dist2(a.x,a.y,u.x,u.y)-dist2(b.x,b.y,u.x,u.y))[0];
       let destination=point(o.x,o.y);u.withdrawing=false;
-      if(u.hp<u.maxHp*.3){destination=G.base?freePoint(G.base.x,G.base.y+140)||destination:destination;u.withdrawing=true;}
-      else if(threat&&dist(u.x,u.y,threat.x,threat.y)<155){const d=dist(u.x,u.y,threat.x,threat.y)||1;destination=point(u.x+(u.x-threat.x)/d*150,u.y+(u.y-threat.y)/d*150);u.withdrawing=true;}
+      if(!anchored&&u.hp<u.maxHp*.3){destination=G.base?freePoint(G.base.x,G.base.y+140)||destination:destination;u.withdrawing=true;}
+      else if(!anchored&&threat&&dist(u.x,u.y,threat.x,threat.y)<155){const d=dist(u.x,u.y,threat.x,threat.y)||1;destination=point(u.x+(u.x-threat.x)/d*150,u.y+(u.y-threat.y)/d*150);u.withdrawing=true;}
       else if(o.type==='siege'){
         const engines=units.filter(v=>!v.dead&&v.engine&&dist(v.x,v.y,o.x,o.y)<700);
         const engine=engines.sort((a,b)=>dist2(a.x,a.y,u.x,u.y)-dist2(b.x,b.y,u.x,u.y))[0];
@@ -835,6 +835,7 @@
       u.commandDestination=destination;
       const soldiers=squad(u).filter(v=>!v.host);
       soldiers.forEach((v,k)=>{
+        if(anchored&&v.order.type==='defend')return;
         if(o.type==='assault'){
           const target=o.target?.alive?o.target:nearestSiegeTarget(o.x,o.y,650);
           if(target)v.order={type:'attack',target,prev:{type:'guard',x:o.x,y:o.y}};
@@ -848,7 +849,7 @@
           v.order={type:'garrison',x:wall.x,y:wall.y};
         }else{
           const angle=k/Math.max(1,soldiers.length)*Math.PI*2,p=freePoint(o.x+Math.cos(angle)*90,o.y+Math.sin(angle)*90,k);
-          v.order={type:'guard',x:p?.x||o.x,y:p?.y||o.y,leash:180};
+          v.order={type:anchored?'defend':'guard',x:p?.x||o.x,y:p?.y||o.y,leash:180};
         }
       });
     }
@@ -897,6 +898,7 @@
   function engineTick(u,dt) {
     u.cd-=dt;u.flash=Math.max(0,u.flash-dt);u.shotFlash=Math.max(0,(u.shotFlash||0)-dt);u.rise=0;
     const o=u.order;
+    if(o.type==='defend'&&dist(u.x,u.y,o.x,o.y)>6){uMove(u,o.x,o.y,dt);return;}
     if(o.type==='move'||o.type==='amove'||o.type==='regroup'){
       if(uMove(u,o.x,o.y,dt))u.order={type:o.type==='regroup'?'hold':'guard',x:o.x,y:o.y};
       if(o.type==='move'||o.type==='regroup')return;
@@ -906,7 +908,7 @@
     const d=target.siegeStructure?rectDist(u.x,u.y,target):dist(u.x,u.y,target.x,target.y)-target.r;
     if(d>u.range){if(o.type==='attack'){const p=target.siegeStructure?approach(target,u,100):target;uMove(u,p.x,p.y,dt);}return;}
     u.face=Math.atan2(target.y-u.y,target.x-u.x);
-    if(u.cd<=0&&G.souls>=1){G.souls--;u.cd=u.atkCd*(u.ammunition?1.15:1);u.shotFlash=.18;const muzzle=window.__game.engineArt?.muzzle(u)||{x:u.x,y:u.y-25};projs.push({kind:'mbolt',x:muzzle.x,y:muzzle.y,target,spd:320,dmg:u.dmg*(target.siegeStructure?2.5:1)*(u.ammunition==='focused'?1.3:u.ammunition==='explosive'?.8:1),src:'minion',by:u,splash:u.ammunition==='explosive'?75:0});sfx('catapult',u.x,u.y,.4);}
+    if(u.cd<=0&&G.souls>=1){G.souls--;u.cd=u.atkCd*(u.ammunition?1.15:1);u.shotFlash=.18;const muzzle=window.__game.engineArt?.muzzle(u)||{x:u.x,y:u.y-25};projs.push({kind:'mbolt',x:muzzle.x,y:muzzle.y,target,spd:320,dmg:u.dmg*(1+(window.__game.soulCart?.baseBonus(u)||0))*(target.siegeStructure?2.5:1)*(u.ammunition==='focused'?1.3:u.ammunition==='explosive'?.8:1),src:'minion',by:u,splash:u.ammunition==='explosive'?75:0});sfx('catapult',u.x,u.y,.4);}
   }
   old.updateUnit=updateUnit;
   updateUnit=function(u,dt) {

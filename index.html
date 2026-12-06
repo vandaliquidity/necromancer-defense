@@ -607,7 +607,8 @@ function drawSkel(g,type,r,fr){
   g.fillStyle='#9fe36d';g.shadowColor='#9fe36d';g.shadowBlur=4;g.beginPath();g.arc(hx+hr*.45,-hr*.35,hr*.2,0,7);g.arc(hx+hr*.45,hr*.35,hr*.2,0,7);g.fill();g.shadowBlur=0;
 }
 const glowCache={};
-function glowSpr(col){if(glowCache[col])return glowCache[col];const c=mkCanvas(64,64),g=c.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,col);gr.addColorStop(.4,col.replace(/[\d.]+\)$/,'0.35)'));gr.addColorStop(1,col.replace(/[\d.]+\)$/,'0)'));g.fillStyle=gr;g.fillRect(0,0,64,64);glowCache[col]=c;return c;}
+function glowKey(col){return col.replace(/^(rgba\([^,]+,[^,]+,[^,]+,)\s*([\d.]+)\)$/,(_,rgb,a)=>rgb+(Math.round(clamp(+a,0,1)*16)/16)+')');}
+function glowSpr(col){col=glowKey(col);if(glowCache[col])return glowCache[col];const c=mkCanvas(64,64),g=c.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,col);gr.addColorStop(.4,col.replace(/[\d.]+\)$/,'0.35)'));gr.addColorStop(1,col.replace(/[\d.]+\)$/,'0)'));g.fillStyle=gr;g.fillRect(0,0,64,64);if(Object.keys(glowCache).length>=128)delete glowCache[Object.keys(glowCache)[0]];glowCache[col]=c;return c;}
 // item icons
 const iconCache={};
 function itemIcon(it){const key=it.base+'|'+it.rar;if(iconCache[key])return iconCache[key];const c=mkCanvas(48,48),g=c.getContext('2d');
@@ -1070,6 +1071,7 @@ function updateUnit(u,dt){
     case'move':if(uMove(u,o.x,o.y,dt)||dist(u.x,u.y,o.x,o.y)<6){u.order=isH?{type:'idle'}:{type:'guard',x:o.x,y:o.y};}return;
     case'attack':{const t=o.target;if(!t.alive||t.hidden){u.order=isH?{type:'idle'}:(o.prev||{type:'follow'});return;}uAttack(u,t,dt);return;}
     case'amove':{const t=acquire(u,acq);if(t){uAttack(u,t,dt);return;}if(uMove(u,o.x,o.y,dt)||dist(u.x,u.y,o.x,o.y)<8)u.order=isH?{type:'idle'}:{type:'guard',x:o.x,y:o.y};return;}
+    case'defend':if(dist(u.x,u.y,o.x,o.y)>6){uMove(u,o.x,o.y,dt);return;}
     case'hold':{const t=nearestZ(u.x,u.y,effRange(u)+u.r);u.vx=u.vy=0;if(t){u.face=Math.atan2(t.y-u.y,t.x-u.x);if(u.cd<=0)uAttack(u,t,dt);}return;}
     case'follow':{const h=G.hero;if(!h||h.dead){u.order={type:'guard',x:u.x,y:u.y};return;}
       // explicit F-regroup: ignore enemies until back at the hero
@@ -1120,6 +1122,7 @@ function respawnHero(){const h=G.hero;const sp=buildings.filter(b=>b.type==='bas
 function issueOrder(list,type,x,y,target){let k=0;for(const u of list){if(u.dead)continue;
   if(type==='attack')u.order={type:'attack',target,prev:u.order.type==='follow'?{type:'follow'}:null};
   else if(type==='stop')u.order=u.utype==='hero'?{type:'idle'}:{type:'guard',x:u.x,y:u.y};
+  else if(type==='defend'){u.order={type:'defend',x:u.x,y:u.y};u.rushLeft=0;}
   else if(type==='hold')u.order={type:'hold'};
   else if(type==='follow')u.order=u.utype==='hero'?u.order:{type:'follow',force:8};
   else{const n=list.length,cols=Math.ceil(Math.sqrt(n)),ox=(k%cols-(cols-1)/2)*24,oy=(Math.floor(k/cols)-(cols-1)/2)*24;u.order={type,x:x+(n>1?ox:0),y:y+(n>1?oy:0)};}
@@ -1168,7 +1171,7 @@ function update(dt){
   // separation
   sepFlip^=1;
   for(let i=sepFlip;i<zombies.length;i+=2){const z=zombies[i];if(!z.alive||z.rise>0||z.siegeStructure)continue;hashQuery(zh,z.x,z.y,z.r+20,o=>{if(o===z||!o.alive||o.siegeStructure)return;const dx=z.x-o.x,dy=z.y-o.y,rr=z.r+o.r;const d2=dx*dx+dy*dy;if(d2<rr*rr&&d2>.01){const d=Math.sqrt(d2),p=(rr-d)*.5;const wz=o.r*o.r/(z.r*z.r+o.r*o.r);tryMove(z,dx/d*p*wz*2,dy/d*p*wz*2);}});}
-  for(const u of units){if(u.dead||u.host)continue;if(!u.wallLevel)hashQuery(zh,u.x,u.y,u.r+30,o=>{if(!o.alive||o.hidden||o.siegeStructure)return;const dx=u.x-o.x,dy=u.y-o.y,rr=u.r+o.r,d2=dx*dx+dy*dy;if(d2<rr*rr&&d2>.01){const d=Math.sqrt(d2),p=rr-d;const wu=u.utype==='hero'?.25:(u.r>=14?.3:.5);tryMove(u,dx/d*p*wu,dy/d*p*wu);if(!o.elite&&!o.boss)tryMove(o,-dx/d*p*(1-wu),-dy/d*p*(1-wu));}});
+  for(const u of units){if(u.dead||u.host||u.order.type==='defend')continue;if(!u.wallLevel)hashQuery(zh,u.x,u.y,u.r+30,o=>{if(!o.alive||o.hidden||o.siegeStructure)return;const dx=u.x-o.x,dy=u.y-o.y,rr=u.r+o.r,d2=dx*dx+dy*dy;if(d2<rr*rr&&d2>.01){const d=Math.sqrt(d2),p=rr-d;const wu=u.utype==='hero'?.25:(u.r>=14?.3:.5);tryMove(u,dx/d*p*wu,dy/d*p*wu);if(!o.elite&&!o.boss)tryMove(o,-dx/d*p*(1-wu),-dy/d*p*(1-wu));}});
     hashQuery(uh,u.x,u.y,u.r+24,o=>{if(o===u||o.dead||o.host||(u.wallLevel||0)!==(o.wallLevel||0))return;const dx=u.x-o.x,dy=u.y-o.y,rr=u.r+o.r,d2=dx*dx+dy*dy;if(d2<rr*rr&&d2>.01){const d=Math.sqrt(d2),p=(rr-d)*.5;tryMove(u,dx/d*p,dy/d*p);}});}
   zombies=zombies.filter(z=>z.alive);
   for(const p of projs)updateProj(p,dt);projs=projs.filter(p=>!p.done);
@@ -1553,7 +1556,7 @@ addEventListener('keydown',e=>{const k=e.key.toLowerCase();input.keys[e.key]=tru
   if(k==='z'){usePotion('hp');return;}if(k==='x'){usePotion('mp');return;}
   const sel=G.sel.filter(u=>!u.dead);
   if(k==='a'&&sel.length){G.amove=true;G.build=null;return;}
-  if(k==='s'){issueOrder(sel,'stop');return;}if(k==='h'){issueOrder(sel,'hold');return;}
+  if(k==='s'){issueOrder(sel,'stop');return;}if(k==='h'){issueOrder(sel.filter(u=>u.utype!=='hero'),'defend');return;}
   if(k==='f'){issueOrder(units.filter(u=>u.utype!=='hero'&&(sel.length<=1||sel.includes(u))),'follow');toast('Minions: follow the Necromancer');return;}
   if(k==='g'||k==='f1'){setSel([G.hero]);return;}
   if(k==='m'){setSel(units.filter(u=>u.utype!=='hero'&&!u.dead));return;}
@@ -2193,7 +2196,9 @@ function respecCost(){return 60*(G.hero?G.hero.level:1);}
 function respec(){const h=G.hero;const c=respecCost();if(G.gold<c){toast(`Respec costs ${c} gold`,'#f66');return;}G.gold-=c;let pts=0;for(const n of NODES)pts+=Math.max(0,nr(n.id)-(n.free||0));h.tree={raise:1,hex:1};h.bar=['raise','hex',null,null];h.sp+=pts;recalcHero();treeDirty=1;toast(`Skill tree reset — ${pts} points refunded`,'#ffd76a');}
 learnSkill=function(){toggleTree();};
 // ---------- casting ----------
-function skillInfo(id){if(id==='cata'){const r=Math.max(1,cataRank());return{mana:120,cd:[70,58,48][r-1],aim:'circle',ar:190,range:650};}
+function cataclysmStats(rank,h=G.hero){return{radius:200+20*Math.max(1,rank),damage:(400+350*Math.max(1,rank))*(1+.035*Math.max(0,(h?.level||6)-6))};}
+function bossReviveCooldown(h=G.hero){return [60,50,40,30,25][clamp(Math.floor(((h?.level||5)-5)/5),0,4)]*M('cdr')*M('ultcd');}
+function skillInfo(id){if(id==='cata'){const r=Math.max(1,cataRank());return{mana:120,cd:[70,58,48][r-1],aim:'circle',ar:cataclysmStats(r).radius,range:650};}
   if(id==='step')return{mana:40,cd:25,aim:'shrine'};if(id==='revive')return{mana:0,cd:0};const n=NODE[id],r=nr(id),li=Math.max(0,r-1);return{mana:n.mana[li],cd:n.cd[li],aim:n.aim,ar:n.ar?n.ar+(id==='hex'?10*r:0):0,range:n.range,len:n.len};}
 function cdMul(){return M('cdr')*(1-.07*nr('conflux'));}
 castSkill=function(i){const h=G.hero;if(!h||h.dead||G.mode!=='play')return;if(i===4)return castRevive(h);if(i===5)return beginCast('cata');if(i===6)return beginCast('step');
@@ -2210,7 +2215,7 @@ function castRevive(h){if(h.level<5){toast('Revive Boss unlocks at hero level 5'
   if(h.mana<h.st.maxMana*.8){ultMsg(`Revive Boss needs ≥80% mana (${Math.ceil(h.st.maxMana*.8)})`,'#6af');return;}
   const maxB=maxRevived(h);if(units.filter(u=>u.utype==='rboss'&&!u.dead).length>=maxB){ultMsg(`Max ${maxB} revived boss${maxB>1?'es':''} at a time (1 at Lv5, 2 at Lv10, 3 at Lv15)`,'#f66');return;}
   const bc=bossCorpseNear(h);if(!bc){ultMsg('Revive Boss needs a boss corpse nearby (green ☠ marker)','#f66');return;}
-  const u=reviveBoss(h,bc);if(u&&nr('legion'))u.dmg*=1.2;h.mana=0;h.cds.revive=[120,100,80][Math.min(2,Math.floor((h.level-5)/5))]*M('cdr')*M('ultcd');h.castT=.6;}
+  const u=reviveBoss(h,bc);if(u&&nr('legion'))u.dmg*=1.2;h.mana=0;h.cds.revive=bossReviveCooldown(h);h.castT=.6;}
 const spw=()=>1+G.hero.st.spell;
 function sdmg(b){let d=b*spw();const c=.1*nr('conflux');if(c&&Math.random()<c)d*=1.75;return d;}
 function zIn(x,y,r,fn){const L=[];hashQuery(zh,x,y,r+40,z=>{if(z.alive&&!z.hidden&&z.rise<=0&&dist(x,y,z.x,z.y)-z.r<r)L.push(z);});L.forEach(fn);return L;}
@@ -2243,7 +2248,7 @@ const EXEC={
   ward(h,x,y,r){const a=sdmg(100+70*r);hashQuery(uh,h.x,h.y,280,u=>{if(!u.dead&&dist(u.x,u.y,h.x,h.y)<260){u.ward=a;u.wardT=G.time+7;}});ring(h.x,h.y,260,'rgba(235,225,200,.9)',.6,6);sfx('build',h.x,h.y,.6);return true;},
   sacrifice(h,x,y,r){let best=null,bd=150;for(const u of units){if(u.dead||u.utype==='hero'||u.utype==='rboss'||(MINIONS[u.utype]||{}).merc)continue;const d=dist(u.x,u.y,x,y);if(d<bd){bd=d;best=u;}}
     if(!best){toast('Aim Sacrifice at one of your minions','#f66');return false;}const u=best,d=(80+40*r)*spw()+u.maxHp*.9;u._sac=1;u.hp=0;killU(u);explodeAt(u.x,u.y,130,d,'hero',false);h.hp=Math.min(h.st.maxHp,h.hp+h.st.maxHp*.15);ftext(u.x,u.y-20,'SACRIFICE','#ffb070',true);return true;},
-  cata(h,x,y,rank){const R=190;sfx('bossHorn');addTele(x,y,R,1.2,'255,60,40',()=>{const d=sdmg((260+180*rank)*(nr('tempest')?1.6:1));const L=zIn(x,y,R,z=>{hurtZ(z,d,'hero');if(z.alive&&!z.boss&&!z.elite)z.stunT=Math.max(z.stunT||0,1);if(nr('lich')){z.hexT=G.time+6;z.hexM=1.3;}});
+  cata(h,x,y,rank){const stats=cataclysmStats(rank,h),R=stats.radius;sfx('bossHorn');addTele(x,y,R,1.2,'255,60,40',()=>{const d=sdmg(stats.damage*(nr('tempest')?1.6:1));const L=zIn(x,y,R,z=>{hurtZ(z,d,'hero',true);if(z.alive&&!z.boss)z.stunT=Math.max(z.stunT||0,z.elite?.7:2);if(nr('lich')){z.hexT=G.time+6;z.hexM=1.3;}});
       let n=0;for(const z of L)if(!z.alive&&!z.boss&&!z.elite&&n<4){spawnThrall(z.x,z.y,null);n++;}if(nr('tempest'))storms.push({x,y,r:R*.8,t:4,tk:0,d:d*.08});
       explodeFx(x,y,R,'rgba(255,90,60,1)');ring(x,y,R*1.2,'rgba(170,90,255,.9)',.9,10);G.shake=10;sfx('ultimate');G.cataHits=(G.cataHits||0)+L.length;},'CATACLYSM');return true;},
   step(h,x,y){let best=null,bd=170;for(const b of buildings){if(!b.alive||(b.type!=='base'&&b.type!=='outpost'))continue;const d=dist(b.x,b.y,x,y);if(d<bd){bd=d;best=b;}}
@@ -2286,8 +2291,8 @@ function v5BuildSkillBar(){skEl.innerHTML='';sbDom.length=0;for(let i=0;i<7;i++)
     skEl.appendChild(w);const sk=w.querySelector('.sk');sk.onclick=()=>castSkill(i);bindTip(sk,()=>slotTip(i));sbDom.push({sk,ic:w.querySelector('.ic'),cdv:w.querySelector('.cdv'),cdt:w.querySelector('.cdt'),mc:w.querySelector('.mc'),rk:w.querySelector('.rkp')});}
   const tb=document.createElement('div');tb.className='skw';tb.innerHTML=`<button class="btn" id="treeBtn2" style="height:60px;width:58px;font-size:11px;line-height:13px">🌳<br>Skill<br>Tree [K]</button>`;skEl.appendChild(tb);tb.querySelector('button').onclick=()=>toggleTree();}
 function slotTip(i){const id=slotId(i),h=G.hero;if(!id)return`<h4>Empty slot [${i+1}]</h4><div class="d">Open the skill tree (<b>K</b>) to learn active skills and bind them to slots 1-4.</div>`;
-  if(id==='revive')return`<h4>Revive Boss (Ultimate) [5]</h4><div class="d">Unlocks at hero level 5 · needs ≥80% mana, consumes ALL · cooldown 120/100/80s</div><div class="st">Stand within 360 of a slain boss/elite corpse (green ☠, 250s) and raise it EXACTLY as it was. Max 1 at Lv5, 2 at Lv10, 3 at Lv15 — portraits on the left.</div>`;
-  if(id==='cata'){const S=skillInfo('cata'),r=cataRank();return`<h4>Grave Cataclysm (Ultimate) [6]</h4><div class="d">${r?'Rank '+r+'/3 (grows at hero Lv 12 / 18)':'🔒 Unlocks at hero level 6'} · Mana ${S.mana} · Cooldown ${Math.round(S.cd*cdMul())}s</div><div class="st">AIMED: press 6, place the red circle (radius 190, range 650) and click. After a 1.2s telegraph the earth erupts for <b>${Math.round((260+180*Math.max(1,r))*(G.hero?spw():1))}</b> damage, stuns, and up to 4 slain zombies rise as thralls.</div>`;}
+  if(id==='revive')return`<h4>Revive Boss (Ultimate) [5]</h4><div class="d">Unlocks at hero level 5 · needs ≥80% mana, consumes ALL · cooldown 60/50/40/30/25s (Lv 5/10/15/20/25)</div><div class="st">Stand within 360 of a slain boss/elite corpse (green ☠, 250s) and raise it EXACTLY as it was. Max 1–5 at Lv5/10/15/20/25 — portraits on the left.</div>`;
+  if(id==='cata'){const S=skillInfo('cata'),r=cataRank();return`<h4>Grave Cataclysm (Ultimate) [6]</h4><div class="d">${r?'Rank '+r+'/3 (grows at hero Lv 12 / 18)':'🔒 Unlocks at hero level 6'} · Mana ${S.mana} · Cooldown ${Math.round(S.cd*cdMul())}s</div><div class="st">AIMED: press 6, place the red circle (radius ${S.ar}, range 650) and click. After a 1.2s telegraph the earth erupts for <b>${Math.round(cataclysmStats(Math.max(1,r)).damage*(G.hero?spw():1)*(nr('tempest')?1.6:1))}</b> armour-piercing damage, stuns ordinary enemies for 2s (elites 0.7s), and up to 4 slain zombies rise as thralls.</div>`;}
   if(id==='step')return`<h4>Shrine Step [7]</h4><div class="d">Mana 40 · Cooldown ${Math.round(25*cdMul())}s</div><div class="st">Press 7, then click your Necropolis or any Bone Shrine: the Necromancer (and up to 12 nearby minions) teleport there. Build shrines [Y] near your outer defenses to fight fires fast.</div>`;
   const n=NODE[id],r=nr(id),S=skillInfo(id);return`<h4 style="color:${BR[n.br].col}">${n.name} [${i+1}]</h4><div class="d">Rank ${r}/${n.max} · Mana ${S.mana} · Cooldown ${(S.cd*cdMul()).toFixed(1)}s${n.aim&&n.aim!=='self'?' · <b>aimed</b>':''}</div><div class="st">${n.desc(r)}</div>`;}
 function v5HUD(h){if(!sbDom.length)v5BuildSkillBar();const pe=$('pwr');if(pe&&G.base){const u=powerUsed(),c=powerCap();pe.textContent=`${u}/${c}`;pe.style.color=u>c?'#ff5a4a':u>=c-1?'#ffb030':'#ffe27a';pe.parentElement.title=u>c?`BROWN-OUT: towers fire at ${Math.round(powerEff()*100)}% — build Ossuary Pylons [.]`:'Ley power used / available — every tower uses power; Ossuary Pylons [.] add more';}
@@ -3321,7 +3326,7 @@ const _hz54=hurtZ;hurtZ=function(z,amt,src,pierce,by){if(src==='hero'&&nr('lich'
 for(const n of NODES){if(n.act&&typeof n.desc==='function'&&n.max>1){const o=n.desc;n.desc=r=>o(r)+(r>=n.max?' <b style="color:#ffd76a">MAX RANK: +30% damage.</b>':` <span style="color:#a99bc6">(Max rank: +30% damage.)</span>`);}}
 // ================= v5.4b SPELL VFX =================
 const FX54=[],DEC54=[],FXCAP=1100;const glowC54={};
-function glowSpr54(col){if(glowC54[col])return glowC54[col];const c=mkCanvas(64,64),g=c.getContext('2d');const gr=g.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,col);gr.addColorStop(.35,col.replace(/[\d.]+\)$/,'.45)'));gr.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=gr;g.fillRect(0,0,64,64);glowC54[col]=c;return c;}
+function glowSpr54(col){col=glowKey(col);if(glowC54[col])return glowC54[col];const c=mkCanvas(64,64),g=c.getContext('2d');const gr=g.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,col);gr.addColorStop(.35,col.replace(/[\d.]+\)$/,'.45)'));gr.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=gr;g.fillRect(0,0,64,64);if(Object.keys(glowC54).length>=128)delete glowC54[Object.keys(glowC54)[0]];glowC54[col]=c;return c;}
 function fx54(o){if(FX54.length>=FXCAP){if(o.imp)FX54.shift();else return;}o.t=0;o.max=o.life;FX54.push(o);return o;}
 const fq54=n=>Math.max(1,Math.round(n*(G.fxLow?.45:1)));
 let _fl54=0;function flash54(col,a){const f=$('flash54');if(!f)return;clearTimeout(_fl54);f.style.transition='none';f.style.display='block';f.style.background=col;f.style.opacity=a*.8;requestAnimationFrame(()=>{f.style.transition='opacity .45s';f.style.opacity=0;});_fl54=setTimeout(()=>{f.style.display='none';},520);}
@@ -3681,7 +3686,7 @@ const SPELLCX55=[
  ['ward','Curse','Orbiting bones that shield you and shred the nearest undead.','Pop it before walking into a crowd or when hounds arrive.']];
 for(const [id,br,lore,tip] of SPELLCX55){const n=NODE[id];if(!n)continue;CX.push({c:'s',k:'sp_'+id,spell:id,name:n.name,icon:n.icon,col:id==='madness'?'#ff4a9a':BRC55[n.br],lore,tip,w:`Skill tree (K) · ${br} branch, tier ${n.tier}${n.req?' — needs '+NODE[n.req].name:''}`});}
 CX.push({c:'s',k:'sp_revive',name:'Revive Boss',icon:'♛',col:'#ffd76a',ult:5,lore:'What you kill, you keep.',ab:['Ultimate (key 5, hero Lv 5). Stand near a slain boss/elite corpse (green ☠) and raise it to fight for you with its original abilities.','Needs ≥80% mana. Max 1 / 2 / 3 revived bosses at Lv 5 / 10 / 15.','Horde-clearing kit: Shockwave (big hit, stun, knockback that clears space), wide Cleave, Terror Roar (damage + fear) and an elemental Nova that hits harder the more enemies surround it — fired automatically. Kill Chain: every kill by the kit cuts its cooldowns. Same toughness as before — they survive by killing fast.'],w:'Ultimate 5 — hero level 5',tip:'Revived bosses are your strongest units: revive the Stalker or a Rot King whenever you can.'});
-CX.push({c:'s',k:'sp_cata',name:'Grave Cataclysm',icon:'✹',col:'#ff7a5a',ult:6,lore:'The graveyard opens, and everything above it falls in.',ab:['Ultimate (key 6, hero Lv 6). Aim the red circle (radius 190): after a 1.2s telegraph it deals massive damage and stuns.','Slain undead rise as Zombie Thralls that fight for you. Ranks up at Lv 12 and 18.'],w:'Ultimate 6 — hero level 6',tip:'Save it for the siege PUSH or a boss with its escort.'});
+CX.push({c:'s',k:'sp_cata',name:'Grave Cataclysm',icon:'✹',col:'#ff7a5a',ult:6,lore:'The graveyard opens, and everything above it falls in.',ab:['Ultimate (key 6, hero Lv 6). Aim the red circle (radius 220–260): after a 1.2s telegraph it deals massive damage and stuns.','Slain undead rise as Zombie Thralls that fight for you. Ranks up at Lv 12 and 18.'],w:'Ultimate 6 — hero level 6',tip:'Save it for the siege PUSH or a boss with its escort.'});
 CX.push({c:'s',k:'sp_step',name:'Shrine Step',icon:'⇶',col:'#7fd0ff',ult:7,lore:'The shrines remember their master.',ab:['Ultimate (key 7). Click your Necropolis or a Bone Shrine to teleport there with nearby minions.'],w:'Ultimate 7',tip:'Rescue a far-off Soul Harvester raid, then step home before the push.'});
 CXCAT.s='✨ Spells';
 const _cxs55=cxStats54;cxStats54=function(e){if(e.c!=='s')return _cxs55(e);if(e.ult)return[['Type','Ultimate'],['Key',e.ult]];const n=NODE[e.spell];if(!n)return[];
@@ -3708,7 +3713,7 @@ const TUTDOC=[
   <li><b>Respite:</b> after every 5th wave you get a 90-second break — build, research, hunt lairs, or Skip it for bonus gold.</li>
   <li><b>Boss waves:</b> Plague Leviathan (9, 12 and sieges), Abomination (10), the Stalker (15, 25), the 🐺 <b>Hellhound Pack</b> (20 — pure dogs from every side, led by the Alpha; wave 38 in Act II) and the Rot King (30).</li></ul>`},
  {id:'hero',ic:'🧙',t:'The Necromancer',h:`
-  <p>Your hero fights in person. Select him (click, or ${K55('G')}) and <b>right-click</b> to move or attack. ${K55('A')}+click = attack-move · ${K55('S')} stop · ${K55('H')} hold · ${K55('Space')} jumps the camera home.</p>
+  <p>Your hero fights in person. Select him (click, or ${K55('G')}) and <b>right-click</b> to move or attack. ${K55('A')}+click = attack-move · ${K55('S')} stop · ${K55('H')} defend here (minions) · ${K55('Space')} jumps the camera home.</p>
   <ul><li><b>Attacks:</b> automatic staff bolts at short range (≈125) — the horde, and especially Grave-hounds, will come for him. Keep him near towers.</li>
   <li><b>HP, mana &amp; XP</b> are on the left panel. Mana regenerates over time; potions: ${K55('Z')} health, ${K55('X')} mana.</li>
   <li><b>Spells:</b> keys ${K55('1')}-${K55('4')}. Each costs <b>mana</b> and has a <b>cooldown</b> (the dial on its button). Aimed spells: press the key, left-click to cast, right-click / ${K55('Esc')} to cancel.</li>
@@ -3756,7 +3761,7 @@ const TUTDOC=[
   <li><b>Outposts:</b> Bone Shrines extend your reach; in Act II you can capture ruined <b>Frost Outposts</b> (stand next to one with no undead around) for power and gold — the horde will raid them.</li></ul>
   <p>Every enemy, boss and spell has a full card in the <b>📖 Codex</b>.</p>`},
  {id:'act2',ic:'❄',t:'Act II',h:`<ul><li>Reached by winning wave 30. You keep your hero level, part of your army, research and souls.</li><li>The map is larger with <b>high ground</b>: plateaus reached by ramps give towers +25% range &amp; damage, and units on them deal +20% damage and dodge 35% of attacks from below.</li><li><b>Spawning Pits</b> keep pumping out the dead — destroy them all to win, or survive to wave 45.</li><li>Frost Outposts can be captured for power and gold.</li></ul>`},
- {id:'keys',ic:'⌨',t:'Controls',h:`<ul><li><b>Camera:</b> arrows, screen-edge scroll, middle-drag, minimap click, mouse-wheel zoom · ${K55('P')} pause · speed 1x/2x/3x.</li><li><b>Select:</b> click / drag-box · ${K55('G')} hero · ${K55('M')} minions · right-click move/attack · ${K55('A')} attack-move · ${K55('S')} stop · ${K55('H')} hold · ${K55('F')} follow.</li><li><b>Build:</b> hotkeys on the build panel · ${K55('U')} upgrade · ${K55('Del')} sell · right-click / ${K55('Esc')} cancel.</li><li><b>Spells:</b> ${K55('1')}-${K55('4')} · ultimates ${K55('5')}-${K55('7')} · ${K55('K')} skill tree · ${K55('N')} research · ${K55('Z')}/${K55('X')} potions.</li><li><b>Save:</b> ☰ menu (3 slots + quick + autosave, export/import) · ${K55('F5')} quick save · ${K55('F9')} quick load.</li></ul>`}];
+ {id:'keys',ic:'⌨',t:'Controls',h:`<ul><li><b>Camera:</b> arrows, screen-edge scroll, middle-drag, minimap click, mouse-wheel zoom · ${K55('P')} pause · speed 1x/2x/3x.</li><li><b>Select:</b> click / drag-box · ${K55('G')} hero · ${K55('M')} minions · right-click move/attack · ${K55('A')} attack-move · ${K55('S')} stop · ${K55('H')} defend here (minions) · ${K55('F')} follow.</li><li><b>Build:</b> hotkeys on the build panel · ${K55('U')} upgrade · ${K55('Del')} sell · right-click / ${K55('Esc')} cancel.</li><li><b>Spells:</b> ${K55('1')}-${K55('4')} · ultimates ${K55('5')}-${K55('7')} · ${K55('K')} skill tree · ${K55('N')} research · ${K55('Z')}/${K55('X')} potions.</li><li><b>Save:</b> ☰ menu (3 slots + quick + autosave, export/import) · ${K55('F5')} quick save · ${K55('F9')} quick load.</li></ul>`}];
 const TD55=Object.fromEntries(TUTDOC.map(s=>[s.id,s]));
 // --- guided steps (short text; each "📖 More" opens the matching How-to tab) ---
 const heroSel55=()=>G.hero&&G.hero.selected;
@@ -3768,7 +3773,7 @@ const ST55=[
  {ch:0,doc:'goal',info:1,t:'Your objective',b:`Survive <b>30 waves</b> to win Act I — wave 30 brings the final boss. Winning opens <b>Act II</b>, the Frozen Wastes. The Necropolis HP bar is at the top: keep it from hitting zero.`,el:()=>$('baseHud')||$('baseBar')},
  {ch:0,doc:'goal',info:1,t:'Waves & sieges',b:`The top bar shows the wave and the timer. Each wave announces its <b>front</b>: red arrows at the screen edge, ⚔ on the minimap and a <b>siege countdown</b>. A trickle comes first, then the <b>PUSH</b>. After every 5th wave you get a 90s respite.`,el:()=>$('timer'),hi2:()=>$('miniP')},
  {ch:1,doc:'hero',t:'Move the Necromancer',b:`Click your Necromancer (or press ${K55('G')}) and <b>right-click</b> the ground to walk. Right-click an undead to attack it.`,start:()=>({x:G.hero?G.hero.x:0,y:G.hero?G.hero.y:0}),done:s=>G.hero&&dist(G.hero.x,G.hero.y,s.x,s.y)>90,el:()=>$('heroP'),world:()=>G.hero&&{x:G.hero.x,y:G.hero.y,r:36,txt:heroSel55()?'Now right-click somewhere':'Your Necromancer — click him'}},
- {ch:1,doc:'hero',info:1,t:'His attacks & stats',b:`He auto-attacks with staff bolts at <b>short range</b> — the undead (and hounds) will come for him, so fight near towers. HP, mana and XP are on the left. If he falls he respawns at the Necropolis. ${K55('A')}+click attack-move · ${K55('H')} hold · ${K55('S')} stop.`,el:()=>$('heroP')},
+ {ch:1,doc:'hero',info:1,t:'His attacks & stats',b:`He auto-attacks with staff bolts at <b>short range</b> — the undead (and hounds) will come for him, so fight near towers. HP, mana and XP are on the left. If he falls he respawns at the Necropolis. ${K55('A')}+click attack-move · ${K55('H')} defend here (minions) · ${K55('S')} stop.`,el:()=>$('heroP')},
  {ch:1,doc:'hero',t:'Raise your first minion',b:`Press ${K55('1')} to cast <b>Raise Skeleton</b>: a warrior climbs out of the ground. Spells cost <b>mana</b> (blue bar) and have a <b>cooldown</b> (the dial on the button).`,start:oS('Cast a spell').start,done:oS('Cast a spell').done,el:()=>sbDom[0]&&sbDom[0].sk,world:()=>G.hero&&{x:G.hero.x,y:G.hero.y,r:40,txt:'Press 1'}},
  {ch:2,doc:'horde',t:'Command your horde',b:`Press ${K55('M')} (or drag a box) to select your minions, then <b>right-click</b> to send them. ${K55('F')} = follow the Necromancer, ${K55('G')} = back to the hero.`,done:()=>minSel55(),world:()=>{const u=units.find(u=>!u.dead&&u.utype!=='hero');return u&&{x:u.x,y:u.y,r:30,txt:'Press M to select'};}},
  {ch:2,doc:'horde',info:1,t:'Your army of the dead',b:`<b>Warriors</b> (Raise) hold the line · <b>Mages</b> (Raise Mage) shoot from behind · <b>revived bosses</b> (ultimate 5) are your heavy hitters and hold a spot with shockwaves and roars · officer mages specialise in frost or hexes · <b>thralls</b> rise from Cataclysm kills · <b>mercenaries</b> are hired at the camp (wave 10). No upkeep — the limit is the <b>minion allowance</b>: base 6 + 1 per three levels, plus build bonuses. Minions rank up from kills.`},

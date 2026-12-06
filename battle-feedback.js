@@ -22,9 +22,10 @@
  function clearSelection(){setSel([]);G.selB=G.selE=G.selC=null;}
  function dock(){
   const panel=$('selP'),shown=panel.style.display!=='none'&&!G.build;
-  if(G.build)panel.style.display='none';$('invP').style.display=shown?'none':'';
+  if(G.build)panel.style.display='none';$('invP').style.display='';
   if(shown!==wasDocked){wasDocked=shown;requestAnimationFrame(fitBottom53);}
   if(shown&&!$('selectionClose')){const b=document.createElement('button');b.id='selectionClose';b.className='btn';b.textContent='×';b.title='Clear selection';b.onclick=()=>{clearSelection();updateHUD();};panel.prepend(b);}
+  if(shown&&G.sel.some(u=>!u.dead&&u.utype!=='hero')&&!G.selB&&!G.selC&&!$('armyDefend')){const b=document.createElement('button');b.id='armyDefend';b.className='btn';b.textContent='Defend Here [H]';b.title='Keep each selected minion at its current position. Attack within range, return after displacement, never chase.';b.onclick=()=>{issueOrder(G.sel.filter(u=>!u.dead&&u.utype!=='hero'),'defend');toast('Minions defend their positions. Right-click to move or F to follow.');};panel.appendChild(b);}
   if(performance.now()>feedbackUntil)feedback.style.display='none';
  }
  selectBuild=function(type){
