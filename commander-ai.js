@@ -5,6 +5,9 @@
   const API = window.CMD_AI = { log: [], groups: new Map(), active: false, intelLines: () => [], version: 1 };
   if (typeof ACT2 !== 'undefined' && ACT2) return;
   const START = 15, MAX_MEMBERS = 110, FEINT_MAX = 26;
+  // v5.8.7 heralds (waves 8-14): one small commander with a banner leads part of the main push. Lane choice only (weak-side
+  // flank from wave 11), smaller buffs, no adaptation, no feint/warband/escalation. Grows each wave; full commanders from 15.
+  const HSTART = 8, HERALD = API.HERALD = { dmg: 1.15, def: .9, size0: 16, sizeW: 4, hp: 3.5, armor: 1, hit: 1.25, flankFrom: 11 };
   // 'Commanded': followers fight harder while their commander lives (kill the commander to break them)
   const BUFF = API.BUFF = { dmg: 1.35, def: .75, warband: .2, perWave: .025, ramp: .14, late: .15, lateFrom: 23, bossLate: .8, pressUp: .12, pressDown: .3, pressMax: 1.2 };
   // v5.8.6: at most CAP adaptations at once; a habit used two waves running loses 15% priority so others can rotate in
@@ -12,14 +15,14 @@
   // v5.8.6 recovery ('scavenger') wave after a boss wave or a wave that hurt you: fewer, weaker troops, no new adaptation, escalation held
   const RECOV = API.RECOV = { cut: .3, hp: .85 };
   // v5.8.6 commander bounty: gold/souls scale with wave and the commander's toughness; sometimes a free tower upgrade or a relic
-  const BOUNTY = API.BOUNTY = { gold0: 30, goldW: 5, soul0: 3, soulW: .3, boss: 1.5, captain: 1, feint: .5, tok: { boss: .35, captain: .2, feint: 0, pity: 4 }, relic: { boss: .2, captain: .08, feint: .03 } };
+  const BOUNTY = API.BOUNTY = { gold0: 30, goldW: 5, soul0: 3, soulW: .3, boss: 1.5, captain: 1, feint: .5, herald: .6, tok: { boss: .35, captain: .2, feint: 0, herald: .1, pity: 4 }, relic: { boss: .2, captain: .08, herald: .03, feint: .03 } };
   // v5.8.6 disorganised: when the commander falls its troops lose the commanded buff and for a few seconds move/hit worse and take more damage
   const DISORG = API.DISORG = { t: 4, spd: .8, dmg: .85, taken: 1.15 };
   const SPLASH = new Set(['obelisk', 'pyre', 'catapult', 'cauldron', 'lich', 'mortar', 'bell', 'base']);
   const SINGLE = new Set(['spike', 'soulLance', 'sniper', 'outpost']);
   const FREE_TYPES = new Set(['lanternEater', 'hound', 'sapper', 'burrower', 'shroud', 'leviathan', 'stalker', 'alphaHound', 'pit']);
   const TITLES = { bruteMini: ['Bone Marshal', 'Marrow Marshal', 'Skull Marshal'], abomination: ['Flesh Warlord', 'Stitched Warlord'], plagueMother: ['Plague Matriarch', 'Blight Matriarch'],
-    gravelord: ['Gravelord', 'Grave Tyrant'], rotKing: ['Rot King'], captain: ['Bone Captain', 'Ash Captain', 'Rib Captain'] };
+    gravelord: ['Gravelord', 'Grave Tyrant'], rotKing: ['Rot King'], captain: ['Bone Captain', 'Ash Captain', 'Rib Captain'], herald: ['Bone Herald', 'Ash Herald', 'Grave Herald'] };
   const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
   const DNAME = { N: 'north', NE: 'north-east', E: 'east', SE: 'south-east', S: 'south', SW: 'south-west', W: 'west', NW: 'north-west' };
   const DVEC = DIRS.map((d, i) => { const a = -Math.PI / 2 + i * Math.PI / 4; return [Math.cos(a), Math.sin(a)]; });
@@ -110,7 +113,8 @@
   // ---------------- plan shaping (next wave, at wave start) ----------------
   function titleFor(type, used) { const L = TITLES[type] || [((BOSSES[type] || ZOMBIES[type] || {}).name || 'Warlord')]; const n = used[type] = (used[type] || 0) + 1; return L[(n - 1) % L.length] + (n > L.length ? ' ' + 'II III IV V'.split(' ')[Math.min(3, Math.floor((n - 1) / L.length) - 1)] : ''); }
   function shapePlan(plan) {
-    if (!plan || plan.cmd || plan.wave < START || ACT2) return plan;
+    if (!plan || plan.cmd || ACT2) return plan;
+    if (plan.wave < START) return plan.wave >= HSTART ? shapeHerald(plan) : plan;
     const A = adapt(), P = profile(), def = readDefence(), recov = recoveryFor(plan, A);
     const ad = recov ? (A.prevAd || []).map(a => Object.assign({}, a)) : capAdaptations(chooseAdaptations(P, def), A), has = k => ad.find(a => a.k === k);
     if (!recov) A.prevAd = ad.map(a => ({ k: a.k, txt: a.txt, s: a.s, score: a.score }));
@@ -174,27 +178,46 @@
     plan.cmd = { groups: specs, adapt: ad.map(a => a.k), rush: !!has('rush'), spread: !!has('spread') || !!has('scatter'), scatter: !!has('scatter'), warded: !!has('warded'), weak: has('weakside') ? has('weakside').s : -1, kz: has('killzone') ? has('killzone').s : -1, tough: plan.cmdTough, recovery: recov || null, suppressed: recov ? [] : (A.suppressed || []).slice() };
     return plan;
   }
+  function shapeHerald(plan) {
+    const A = adapt(), R = Math.random, S = plan.spawns, W = MW, H = MH;
+    const pushable = s => s.sector !== 'GRAVE' && !s.boss && !FREE_TYPES.has(s.type) && !s.cg;
+    const c = S.find(s => s.push && s.type === 'fatTank' && pushable(s)) || S.find(s => s.push && pushable(s)) || S.find(pushable); if (!c) return plan;
+    const id = A.nid++; c.type = 'fatTank'; c.herald = 1; c.cmd = 1; c.cg = id; const sec = c.sector; Object.assign(c, randomEdgePoint(sec, W, H, R));
+    const max = HERALD.size0 + HERALD.sizeW * (plan.wave - HSTART);
+    let mem = S.filter(s => s !== c && s.push && pushable(s) && s.sector === sec); if (mem.length < max) mem = mem.concat(S.filter(s => s !== c && s.push && pushable(s) && s.sector !== sec && !mem.includes(s)));
+    mem = mem.slice(0, max); const spec = { id, role: 'main', title: titleFor('herald', {}), sector: sec, members: mem.length, rams: 0, herald: true };
+    const tMin = Math.min(c.t, ...mem.map(s => s.t)), tMax = Math.max(c.t, ...mem.map(s => s.t)), span = Math.max(.1, tMax - tMin); c.t = +tMin.toFixed(2);
+    mem.forEach(s => { s.cg = id; s.sector = sec; s.x = c.x + (R() - .5) * 3; s.y = c.y + (R() - .5) * 3; s.t = +(tMin + .4 + (s.t - tMin) / span * Math.min(8, span)).toFixed(2);
+      s.crole = s.type === 'runner' ? 'skirm' : s.type === 'fatTank' ? 'shield' : s.type === 'spitter' ? 'rear' : 'line'; });
+    S.sort((a, b) => a.t - b.t); plan.total = S.length; plan.duration = Math.max(plan.duration || 0, ...S.map(s => s.t));
+    let weak = -1; if (plan.wave >= HERALD.flankFrom) { const d = readDefence(), st = Array.from(d.str), mx = Math.max(...st), mn = Math.min(...st); if (mx > 0 && mn < mx * .5) weak = st.indexOf(mn); }
+    A.active = [];
+    plan.cmd = { groups: [spec], adapt: [], rush: false, spread: false, scatter: false, warded: false, weak, kz: -1, tough: 1, recovery: null, suppressed: [], herald: true };
+    return plan;
+  }
+  API.shapeHerald = shapeHerald;
   // ---------------- runtime groups ----------------
   function specFor(id) { for (const e of G.emitters) { const c = e.plan && e.plan.cmd; if (c) { const s = c.groups.find(g => g.id === id); if (s) return { s, plan: e.plan }; } } return null; }
   function makeGroup(id) {
     const f = specFor(id); if (!f) return null; const { s, plan } = f;
     const g = { id, role: s.role, title: s.title, sector: s.sector, expect: s.members, of: s.of || 0, kz: s.kz, wave: G.wave, cmd: null, members: [], state: 'muster', t: 0, dt: 0, ax: 0, ay: 0, hx: 0, hy: 1,
-      form: 'column', spread: plan.cmd.spread ? 1.6 : 1, rush: plan.cmd.rush, scatter: plan.cmd.scatter, warded: plan.cmd.warded, weak: plan.cmd.weak, kzS: plan.cmd.kz, route: [], ri: 0, peak: 0, slots: null, tactics: [], retreated: false, target: null, scatterT: 0, wallT: null, tough: plan.cmd.tough || plan.cmdTough || 1, recov: !!plan.cmd.recovery };
+      form: 'column', herald: !!s.herald, spread: plan.cmd.spread ? 1.6 : 1, rush: plan.cmd.rush, scatter: plan.cmd.scatter, warded: plan.cmd.warded, weak: plan.cmd.weak, kzS: plan.cmd.kz, route: [], ri: 0, peak: 0, slots: null, tactics: [], retreated: false, target: null, scatterT: 0, wallT: null, tough: plan.cmd.tough || plan.cmdTough || 1, recov: !!plan.cmd.recovery };
     groups.set(id, g); return g;
   }
   function attach(z, s) {
     if (!s.cg || !live()) return; let g = groups.get(s.cg) || makeGroup(s.cg); if (!g) return;
     if (s.cmd) { g.cmd = z; z.cmdG = g.id; z.cg = g.id; g.ax = z.x; g.ay = z.y; const B = G.base; if (B) { const d = Math.hypot(B.x - z.x, B.y - z.y) || 1; g.hx = (B.x - z.x) / d; g.hy = (B.y - z.y) / d; }
-      if (s.captain) { z.captain = 1; z.maxHp *= 7; z.hp = z.maxHp; z.armor += 3; z.dmg *= 1.6; z.r *= 1.18; z.bounty *= 6; }
+      if (s.herald) { z.captain = 1; z.herald = 1; z.maxHp *= HERALD.hp; z.hp = z.maxHp; z.armor += HERALD.armor; z.dmg *= HERALD.hit; z.r *= 1.12; z.bounty *= 3; }
+      else if (s.captain) { z.captain = 1; z.maxHp *= 7; z.hp = z.maxHp; z.armor += 3; z.dmg *= 1.6; z.r *= 1.18; z.bounty *= 6; }
       z.cmdTitle = g.title; return; }
     if (!g.cmd || !g.cmd.alive) { return; } // commander gone: stragglers fight on their own
     if (g.members.length >= MAX_MEMBERS + 30) return;
-    z.cg = g.id; buff(z); z.crole = s.crole || 'line'; if (g.warded) { z.cward = 1; if (z.type === 'fatTank') z.armor += 2; }
+    z.cg = g.id; buff(z, g); z.crole = s.crole || 'line'; if (g.warded) { z.cward = 1; if (z.type === 'fatTank') z.armor += 2; }
     g.members.push(z); g.peak = Math.max(g.peak, g.members.length); g.slots = null;
   }
-  function buff(z) { if (!z.cbuff) { z.cbuff = 1; z.dmg *= BUFF.dmg; } }
-  function unbuff(z) { if (z.cbuff) { z.cbuff = 0; z.dmg /= BUFF.dmg; } }
-  function recruit(g, z, role) { if (g.members.length >= MAX_MEMBERS || z.cg || z.boss || z.elite || FREE_TYPES.has(z.type)) return; z.cg = g.id; buff(z); z.crole = role; if (g.warded) z.cward = 1; g.members.push(z); g.peak = Math.max(g.peak, g.members.length); g.slots = null; }
+  function buff(z, g) { if (!z.cbuff) { const h = g && g.herald; z.cbuff = h ? HERALD.dmg : BUFF.dmg; z.cdef = h ? HERALD.def : BUFF.def; z.dmg *= z.cbuff; } }
+  function unbuff(z) { if (z.cbuff) { z.dmg /= z.cbuff === 1 ? BUFF.dmg : z.cbuff; z.cbuff = 0; z.cdef = 0; } }
+  function recruit(g, z, role) { if (g.members.length >= MAX_MEMBERS || z.cg || z.boss || z.elite || FREE_TYPES.has(z.type)) return; z.cg = g.id; buff(z, g); z.crole = role; if (g.warded) z.cward = 1; g.members.push(z); g.peak = Math.max(g.peak, g.members.length); g.slots = null; }
   function bark(g, text, col) {
     const el = document.getElementById('cmdBark'); if (el) { el.innerHTML = text; el.style.color = col || '#ffcf8a'; el.style.opacity = 1; el._t = 3.6; }
     if (g && g.cmd && g.cmd.alive) { g.barkTxt = text.replace(/<[^>]+>/g, ''); g.barkT = 3.2; }
@@ -322,7 +345,7 @@
   function disorgTick() { for (let i = disorgList.length - 1; i >= 0; i--) { const z = disorgList[i]; if (!z.alive || !(z.disorgU > G.time)) { if (z.alive) undisorg(z); disorgList.splice(i, 1); } } }
   // ---------------- bounty ----------------
   const fx = API.fx = [];
-  const kindOf = (g, c) => g.role === 'feint' ? 'feint' : c && c.captain ? 'captain' : 'boss';
+  const kindOf = (g, c) => g.herald ? 'herald' : g.role === 'feint' ? 'feint' : c && c.captain ? 'captain' : 'boss';
   function bountyFor(g, c, w) { const k = kindOf(g, c), m = BOUNTY[k], f = .6 + .4 * Math.max(1, g.tough || 1);
     return { kind: k, gold: Math.round((BOUNTY.gold0 + BOUNTY.goldW * w) * f * m / 5) * 5, souls: Math.round((BOUNTY.soul0 + BOUNTY.soulW * w) * f * m) }; }
   API.bountyFor = bountyFor;
@@ -330,7 +353,7 @@
     const A = adapt(), w = G.wave, b = bountyFor(g, c, w), Bt = A.bounty || (A.bounty = { kills: 0, gold: 0, souls: 0, tokens: 0, relics: 0 });
     G.gold += b.gold; G.souls = (G.souls || 0) + b.souls; Bt.kills++; Bt.gold += b.gold; Bt.souls += b.souls;
     let tok = false, relic = null;
-    if (b.kind !== 'feint') { A.noTok = (A.noTok || 0) + 1; if (Math.random() < BOUNTY.tok[b.kind] || A.noTok >= BOUNTY.tok.pity) { tok = true; A.noTok = 0; A.tok = (A.tok || 0) + 1; Bt.tokens++; } }
+    if (b.kind !== 'feint' && b.kind !== 'herald') { A.noTok = (A.noTok || 0) + 1; if (Math.random() < BOUNTY.tok[b.kind] || A.noTok >= BOUNTY.tok.pity) { tok = true; A.noTok = 0; A.tok = (A.tok || 0) + 1; Bt.tokens++; } }
     if (Math.random() < BOUNTY.relic[b.kind]) { try { const tier = Math.min(5, 1 + Math.floor(w / 6)); relic = makeItem(GEAR[Math.floor(Math.random() * GEAR.length)], Math.random() < .25 ? 3 : 2, lootPower(tier)); dropItem(relic, c.x, c.y); Bt.relics++; } catch (e) { relic = null; } }
     fx.push({ k: 'bounty', x: c.x, y: c.y, t: 0, dur: 1.6, r: c.r || 20 });
     try { toast(`⚑ ${g.title}'s banner taken — <b style="color:#ffd76a">${b.gold} gold</b> · <b style="color:#c9e6ff">${b.souls} souls</b>${tok ? ' · <b style="color:#e8dcc0">free tower upgrade</b>' : ''}${relic ? ` · relic: <b>${relic.name}</b>` : ''}`, '#d9c08a'); } catch (e) {}
@@ -383,12 +406,12 @@
   // ---------------- hooks ----------------
   const old = {};
   old.startWave = startWave;
-  startWave = function () { if (live()) { finishWaveStats(); if (G.wave + 1 >= START) G.plan = shapePlan(G.plan || buildWave(G.wave + 1, { graves: graveTiles, seed: G.seed })); }
+  startWave = function () { if (live()) { finishWaveStats(); if (G.wave + 1 >= HSTART) G.plan = shapePlan(G.plan || buildWave(G.wave + 1, { graves: graveTiles, seed: G.seed })); }
     const r = old.startWave.apply(this, arguments); if (live()) { resetCur(); cur.w = G.wave; updateIntel(); } return r; };
   const lastI = new WeakMap();
   old.spawnZombie = spawnZombie;
   spawnZombie = function (type, x, y) { const z = old.spawnZombie.apply(this, arguments);
-    try { if (live() && G.wave >= START) { let hit = false;
+    try { if (live() && G.wave >= HSTART) { let hit = false;
         for (const e of G.emitters) { const i = e.i - 1; if (i < 0 || i <= (lastI.has(e) ? lastI.get(e) : -1)) continue; const s = e.plan.spawns[i]; if (s && s.type === type && s.sector !== 'GRAVE') { lastI.set(e, i); hit = true; if (s.cg) attach(z, s); break; } }
         if (!hit && !z.boss) for (const g of groups.values()) if (g.cmd && g.cmd.alive && g.state !== 'engage' && g.state !== 'done' && g.state !== 'broken' && dist(g.cmd.x, g.cmd.y, x, y) < 90) { recruit(g, z, type === 'runner' ? 'skirm' : type === 'fatTank' ? 'shield' : 'line'); break; } } } catch (e) { console.warn(e); }
     return z; };
@@ -399,7 +422,7 @@
   old.hurtZ = hurtZ;
   hurtZ = function (z, amt, src, pierce, by) {
     if (z && z.cward && by && by.utype === 'mage') amt *= .7;
-    if (z && z.cbuff && z.cg) amt *= BUFF.def;
+    if (z && z.cbuff && z.cg) amt *= z.cdef || BUFF.def;
     if (z && z.disorgU > G.time) amt *= DISORG.taken;
     const h0 = z && z.alive ? z.hp + (z.shield || 0) : 0; const r = old.hurtZ.call(this, z, amt, src, pierce, by);
     try { if (z && G.wave >= 10 && G.base && !ACT2) { const d = Math.max(0, h0 - Math.max(0, z.hp) - (z.shield || 0)); if (d > 0) {
@@ -509,7 +532,7 @@
       if (g.state !== 'engage') { drawTint(g); if (g.state !== 'muster') { const pts = pathPoints(g); if (pts) drawPath(g, pts, t); } }
       // marching banner (drawn standard, no text) + bark
       const lean = g.state === 'march' || g.state === 'advance' ? Math.max(-.14, Math.min(.14, g.hx * .14)) : 0;
-      ctx.save(); const bTop = drawStandard(c.x, c.y, c.r, t, g.role, lean, 1, g.recov); const y0 = bTop - 6; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+      ctx.save(); const bTop = drawStandard(c.x, c.y, c.r, t, g.herald ? 'herald' : g.role, lean, 1, g.recov); const y0 = bTop - 6; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
       if (g.barkT > 0 && g.barkTxt) { ctx.globalAlpha = Math.min(1, g.barkT); ctx.font = 'bold 12px sans-serif'; const bw = ctx.measureText(g.barkTxt).width + 14; ctx.fillStyle = 'rgba(20,10,8,.8)'; ctx.fillRect(c.x - bw / 2, y0 - 34, bw, 18); ctx.fillStyle = '#ffd9a0'; ctx.fillText(g.barkTxt, c.x, y0 - 21); }
       ctx.restore(); }
   }
@@ -528,7 +551,7 @@
     const cw = Math.min(16, 9 + r * .2), cy = -H + 4; ctx.strokeStyle = 'rgba(20,14,10,.85)'; ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(-1, cy); ctx.lineTo(cw + 1, cy); ctx.stroke();
     ctx.fillStyle = '#c4b694'; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.ellipse(1.5 + i * (cw - 1) / 2, cy, 2.3, 1.7, 0, 0, 7); ctx.fill(); }
     // cloth: hangs from the crossbar, sways, tattered tail
-    const ch = H * .52, sw = Math.sin(t * 2.2 + x * .01) * 1.8; const base = role === 'feint' ? [92, 72, 48] : recov ? [70, 62, 56] : [104, 22, 26];
+    const ch = H * .52, sw = Math.sin(t * 2.2 + x * .01) * 1.8; const base = role === 'feint' ? [92, 72, 48] : role === 'herald' ? [98, 66, 34] : recov ? [70, 62, 56] : [104, 22, 26];
     ctx.beginPath(); ctx.moveTo(1, cy + 1); ctx.lineTo(cw, cy + 1);
     ctx.lineTo(cw + sw * .6, cy + ch * .75); ctx.lineTo(cw * .78 + sw, cy + ch); ctx.lineTo(cw * .55 + sw * .8, cy + ch * .82); ctx.lineTo(cw * .32 + sw * .9, cy + ch * 1.05); ctx.lineTo(1 + sw * .5, cy + ch * .86); ctx.closePath();
     const gr = ctx.createLinearGradient(0, cy, 0, cy + ch); gr.addColorStop(0, `rgb(${base[0]},${base[1]},${base[2]})`); gr.addColorStop(1, `rgb(${base[0] * .45 | 0},${base[1] * .45 | 0},${base[2] * .45 | 0})`);
