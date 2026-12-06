@@ -153,7 +153,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:'Sego
 @keyframes boot56s{to{opacity:1}}
 @media (max-width:600px){body #tut53.panel{left:6px!important;right:6px!important;width:auto!important;box-sizing:border-box;font-size:13px!important}body #tut53.panel h3{font-size:17px!important}}
 @media (max-width:600px){#ov .t54 h1{font-size:min(34px,8.6vw)!important;letter-spacing:.05em!important;white-space:normal!important;line-height:1.15!important}}
-</style></head><body>
+</style><script src="asset-loader.js?v=1"></script></head><body>
 <div id="boot56"><div class="bt">☠ NECROMANCER DEFENSE</div><div class="bs">Summoning the dead…</div><div class="bb"><i></i></div><div class="bl">Still loading? The game needs a modern browser (Safari, Chrome, Firefox). If you opened it inside a chat app, try “Open in browser”.</div></div>
 <canvas id="c"></canvas>
 <div id="top" class="panel">
@@ -1739,8 +1739,8 @@ function startGame(tx,ty){const b=placeBuilding('base',tx,ty,true);G.base=b;G.mo
 // ================= LOOP =================
 let last=performance.now(),fpsA=0,fpsN=0,fpsShow=60,hudT=0;
 function frame(now){const elapsed=Math.max(0,(now-last)/1000),rdt=Math.min(.05,elapsed);last=now;fpsA+=elapsed;fpsN++;if(fpsA>=.5){fpsShow=Math.round(fpsN/fpsA);gfxAuto563(fpsShow);fpsA=0;fpsN=0;$('fps').textContent=fpsShow+' fps';}
-  try{const _t0=performance.now();if(G.mode==='play'&&!G.paused){for(let i=0;i<G.speed;i++)update(rdt);}
-    else if(G.mode==='over'){update(rdt*.3);}const _t1=performance.now();G.prof=G.prof||{u:0,r:0};G.prof.u=G.prof.u*.95+(_t1-_t0)*.05;
+  try{window.__assetGate?.tick();const _t0=performance.now();if(G.mode==='play'&&!G.paused&&!window.__assetGate?.blocked){for(let i=0;i<G.speed;i++)update(rdt);}
+    else if(G.mode==='over'&&!window.__assetGate?.blocked){update(rdt*.3);}const _t1=performance.now();G.prof=G.prof||{u:0,r:0};G.prof.u=G.prof.u*.95+(_t1-_t0)*.05;
     updateCamera(rdt);render();drawMini(now/1000);G.prof.r=G.prof.r*.95+(performance.now()-_t1)*.05;
     hudT-=rdt;if(hudT<=0){hudT=.1;updateHUD();}
     if(G.bannerT>0){G.bannerT-=rdt;if(G.bannerT<=0)$('banner').style.opacity=0;}
@@ -2370,7 +2370,7 @@ var MSPR={warrior:'m_warrior',mage:'m_mage',runner:'m_runner',golem:'m_golem',ar
 var SPR_LOW=(function(){try{const q=location.search;if(/lowmem=1/.test(q))return true;if(/lowmem=0/.test(q))return false;
   const mob=matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<=900;return ACT2||mob||(navigator.deviceMemory&&navigator.deviceMemory<=4);}catch(e){return false;}})();
 var SPR_PROG={phase:'dl',p:0,done:false};
-function sprProgUI(){const b0=document.getElementById('boot56');if(b0)b0.remove();let el=document.getElementById('ldr56');if(SPR_PROG.done){if(el)el.remove();const bt=document.getElementById('boot56');if(bt)bt.remove();return;}
+function sprProgUI(){if(window.__assetGate){window.__assetGate.progress();return;}const b0=document.getElementById('boot56');if(b0)b0.remove();let el=document.getElementById('ldr56');if(SPR_PROG.done){if(el)el.remove();const bt=document.getElementById('boot56');if(bt)bt.remove();return;}
   if(!el){el=document.createElement('div');el.id='ldr56';el.style.cssText='position:fixed;left:12px;bottom:calc(6px + env(safe-area-inset-bottom,0px));z-index:100;pointer-events:none;width:min(340px,56vw);font:11px/1.3 Georgia,serif;color:#cdb8ff;text-align:left;text-shadow:0 1px 3px #000';
     el.innerHTML='<div id="ldr56t"></div><div style="height:6px;margin-top:4px;border:1px solid #5a3f8a;border-radius:4px;background:rgba(10,6,20,.8);overflow:hidden"><i id="ldr56b" style="display:block;height:100%;width:0;background:linear-gradient(90deg,#6a3cc0,#b48cff)"></i></div>';document.body.appendChild(el);}
   const p=Math.max(0,Math.min(1,SPR_PROG.p));const t=document.getElementById('ldr56t'),b=document.getElementById('ldr56b');
@@ -4160,4 +4160,4 @@ findPath=function(sx,sy,gx,gy){const s=tileAt(sx,sy),g=tileAt(clamp(gx,1,WPX-1),
   return out;};
 if(typeof __game!=='undefined'){__game.findPath562=_findPath562;}
 </script>
-<script src="wall-ramps.js"></script><script src="siege-campaign.js?v=redgate-1"></script><script src="engine-art.js"></script><script src="assets/baked/manifest.js?v=5.8.10"></script><script src="baked-art.js?v=5.8.10"></script><script src="baked-ground.js?v=5.8.10"></script><script src="spell-fx.js?v=5.8.10"></script><script src="mage-cap.js?v=5.8.10"></script><script src="assets/baked2/manifest.js?v=5.8.10"></script><script src="baked-siege.js?v=5.8.10"></script><script src="commander-ai.js?v=5.8.10"></script><script src="boss-push.js?v=5.8.10"></script><script src="officer-tactics.js"></script><script src="assets/soul-cart/manifest.js"></script><script src="soul-cart.js"></script><script src="battle-feedback.js"></script><script src="early-game.js?v=5.8.10"></script><script src="assets/officers/manifest.js?v=5.8.10"></script><script src="officer-art.js?v=5.8.10"></script><script src="stronghold-art.js?v=redgate-1"></script><script src="planned-orders.js?v=redgate-1"></script><script src="campaign-map.js?v=redgate-1"></script><script src="main-menu.js?v=redgate-1"></script></body></html>
+<script src="wall-ramps.js"></script><script src="siege-campaign.js?v=redgate-1"></script><script src="engine-art.js"></script><script src="assets/baked/manifest.js?v=5.8.10"></script><script src="baked-art.js?v=5.8.10"></script><script src="baked-ground.js?v=5.8.10"></script><script src="spell-fx.js?v=5.8.10"></script><script src="mage-cap.js?v=5.8.10"></script><script src="assets/baked2/manifest.js?v=5.8.10"></script><script src="baked-siege.js?v=5.8.10"></script><script src="commander-ai.js?v=5.8.10"></script><script src="boss-push.js?v=5.8.10"></script><script src="officer-tactics.js"></script><script src="assets/soul-cart/manifest.js"></script><script src="soul-cart.js"></script><script src="battle-feedback.js"></script><script src="early-game.js?v=5.8.10"></script><script src="assets/officers/manifest.js?v=5.8.10"></script><script src="officer-art.js?v=5.8.10"></script><script src="stronghold-art.js?v=redgate-1"></script><script src="planned-orders.js?v=redgate-1"></script><script src="campaign-map.js?v=redgate-1"></script><script src="main-menu.js?v=redgate-2"></script></body></html>

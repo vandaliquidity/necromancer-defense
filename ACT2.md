@@ -172,3 +172,7 @@ Revival and absorption share a 60/50/40/30/25-second cooldown at Necromancer lev
 Grave Cataclysm uses a 220/240/260 radius, 750/1,100/1,450 base damage and +3.5% damage per Necromancer level above six, before spell modifiers. It pierces armour, stuns ordinary enemies for two seconds and elites for 0.7 seconds, and retains the original mana, cooldown, telegraph and capped thrall rules. The aim preview and tooltip use the same stats.
 
 Animated glow colours previously created a new cached canvas for every distinct floating-point alpha, with no eviction. Both glow caches now quantise alpha to 17 values and hold at most 128 images each. This bounds long-session cache growth; it is not an FPS guarantee. `tests/wave17-performance.cjs` provides a synthetic 400-enemy workload with sprites loaded, simulation/render timings and CPU sampling. It does not replay a player's actual wave-17 save or establish laptop hardware requirements.
+
+### Artwork loading gate
+
+The full-screen loader stays above the menu and battlefield until the classic unit atlases are decoded and all requested image assets have finished their renderer callbacks. The gate also covers later lazy-loaded models and freezes campaign time without altering the player’s pause preference. Act II prewarms the four compact stronghold sprite families. Failed artwork keeps the screen covered with a reload action; a live run is quick-saved before a user-requested reload. Source-image strings and completed image records are not retained by the tracker.

@@ -103,9 +103,9 @@
  function draw(now){
   if(!active||!scene||!scene.isConnected||document.hidden)return;
   const interval=1000/(GFX563.tier==='low'?15:24);if(now-lastDraw<interval)return;
-  const dt=lastDraw<0?0:Math.min(.1,(now-lastDraw)/1000);lastDraw=now;clock+=dt;draws++;
+  const dt=lastDraw<0||window.__assetGate?.blocked?0:Math.min(.1,(now-lastDraw)/1000);lastDraw=now;clock+=dt;draws++;
   const g=scene.getContext('2d'),w=scene.width,h=scene.height,t=clock;if(!background)paintBackground(w,h);g.drawImage(background,0,0);
-  battle||=createBattle(w,h);stepBattle(battle,dt,w);
+  battle||=createBattle(w,h);if(dt>0)stepBattle(battle,dt,w);
   for(const a of [...battle.actors].sort((a,b)=>a.y-b.y)){
    const D=typeof SPR!=='undefined'?SPR[a.name]:null,death=D?.lay?.death,fr=a.dead?(death?death[0]+Math.min(death[1]-1,Math.floor(a.deathAge*4)):5):a.attackT>0?4+Math.floor(a.attackT*9)%2:Math.floor(a.anim)%4;
    g.globalAlpha=a.dead?Math.min(.65,a.dead*.4):1;g.fillStyle='#00000040';g.beginPath();g.ellipse(a.x,a.y+5,a.r*1.3,a.r*.45,0,0,7);g.fill();

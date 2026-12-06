@@ -4,7 +4,7 @@ const {chromium}=require('playwright');
  const browser=await chromium.launch({headless:true,...(process.env.PLAYTEST_CHROMIUM?{executablePath:process.env.PLAYTEST_CHROMIUM}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1440,height:900}}),errors=[];page.on('pageerror',e=>errors.push(String(e)));
-  await page.goto('http://127.0.0.1:8768/?lowmem=1');await page.waitForFunction(()=>window.__game?.mainMenu&&window.__game?.plannedOrders,null,{timeout:90000});
+  await page.goto('http://127.0.0.1:8768/?lowmem=1');await page.waitForFunction(()=>window.__game?.mainMenu&&window.__game?.plannedOrders&&window.__assetGate?.ready,null,{timeout:120000});
   const layout=await page.evaluate(()=>{const n=$('mainMenuNav').getBoundingClientRect(),c=$('menuBattle').getBoundingClientRect(),title=$('mainMenu').querySelector('h1');return{left:n.right<=c.left+1,canvas:$('menuBattle').width*$('menuBattle').height,titleFits:title.scrollWidth<=title.clientWidth+1};});
   assert(layout.left&&layout.titleFits);assert(layout.canvas<=1100*850);
   const before=await page.evaluate(()=>({t:G.time,units:units.length,zombies:zombies.length,clock:__game.mainMenu.clock}));await page.waitForTimeout(400);
