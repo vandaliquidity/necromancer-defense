@@ -22,7 +22,7 @@
   // reserve, skirmish screen). Staged siege: rams batter while the rest hold neat ranks out of range, then the charge.
   const ARMY = API.ARMY = { start: 20, minPool: 40, four: 22, cap: { line: 150, wing: 70, screen: 30, sappers: 6 }, rams: 2, ramsLate: 3, ramsLateFrom: 24, wallsMore: 16, flankP: .6, shield: 8, haul: 10, dogConv: .45,
     stage: { siege: 40, line: 190, screen: 120, wing: 90, reserve: 250 }, lat: { screen: .5, reserve: -.5 }, deployMax: 40, siegeMax: 30, probeAt: 4, chargeSpd: 1.25, reserveDelay: 6,
-    holdCoh: .7, holdSettle: 12, reformAt: .4, reformAfter: 8, holdLoss: .25, siegeFall: .3, siegeAdvMax: 60, marshalHp: 1.5, capMarshalHp: 1.8, subHp: 5 / 7 };
+    holdCoh: .7, holdSettle: 16, reformAt: .4, reformAfter: 8, holdLoss: .25, siegeFall: .3, siegeAdvMax: 60, marshalHp: 1.5, capMarshalHp: 1.8, subHp: 5 / 7 };
   BOUNTY.marshal = 2.2; BOUNTY.tok.marshal = .6; BOUNTY.relic.marshal = .35;
   const SPLASH = new Set(['obelisk', 'pyre', 'catapult', 'cauldron', 'lich', 'mortar', 'bell', 'base']);
   const SINGLE = new Set(['spike', 'soulLance', 'sniper', 'outpost']);

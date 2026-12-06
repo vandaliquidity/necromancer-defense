@@ -36,7 +36,7 @@ const root=path.resolve(__dirname,'..');
       check(until(()=>ar().phase==='siege',90),'The siege phase starts once the column and the battle line are in place');
       const f2=F();check(f2.siege.state==='advance'&&f2.siege.siege&&f2.siege.wallT&&(f2.siege.wallT.type==='wall'||/gate/i.test(f2.siege.wallT.type)),'The siege column advances on a wall/gate');
       check(f2.line.state==='hold'&&(!f2.wing||['hold','march'].includes(f2.wing.state)),'The battle line (and wing) hold back while the rams go in');
-      until(()=>false,3);const L=F().line;
+      until(()=>API.dressed(F().line)>=.8,10);const L=F().line;
       const twR=Math.min(...buildings.filter(b=>b.alive&&TOWERS[b.type]&&TOWERS[b.type].dmg&&b.type!=='wall').map(b=>Math.hypot(b.x-L.cmd.x,b.y-L.cmd.y)-bStat(b,'range')));
       check(twR>0,`The holding line waits out of tower range (${Math.round(twR)} px clear)`);
       let ok=0,idle=0;for(const z of L.members){const p=API.slotPos(L,z);if(p&&Math.hypot(z.x-p[0],z.y-p[1])<40)ok++;if(p&&Math.hypot(z.x-p[0],z.y-p[1])<6||!z.vx&&!z.vy)idle++;}
