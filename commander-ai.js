@@ -241,7 +241,7 @@
   // ---------------- formation slots ----------------
   function buildSlots(g) {
     const M = g.members.filter(z => z.alive && z.cg === g.id); g.members = M;
-    const spBase = 26 * g.spread * (g.scatterT > 0 ? 1.7 : 1); const roles = { ram: [], skirm: [], shield: [], line: [], rear: [] };
+    const spBase = 28 * g.spread * (g.scatterT > 0 ? 1.7 : 1); const roles = { ram: [], skirm: [], shield: [], line: [], rear: [] };
     for (const z of M) (roles[z.crole] || roles.line).push(z);
     const out = new Map(); const form = g.form;
     const place = (list, cols, f0, sp, df) => { list.forEach((z, k) => { const row = Math.floor(k / cols), col = k % cols, inRow = Math.min(cols, list.length - row * cols);
@@ -249,7 +249,7 @@
     if (form === 'column') {
       const core = roles.shield.concat(roles.line, roles.ram, roles.rear); const cols = clamp(Math.round(Math.sqrt(core.length / 3)), 3, 7);
       place(core, cols, -spBase * 1.2, spBase);
-      roles.skirm.forEach((z, k) => { const side = k % 2 ? 1 : -1, row = Math.floor(k / 2); out.set(z, [-row * spBase * 1.6, side * (cols / 2 + 1.6) * spBase]); });
+      roles.skirm.forEach((z, k) => { const side = k % 2 ? 1 : -1, row = Math.floor(k / 2); out.set(z, [-row * spBase * 1.6, side * (cols / 2 + 2.4) * spBase]); });
     } else {
       // line / wedge / shield: engage formations facing the target
       const front = form === 'shield' ? roles.shield.concat(roles.line) : roles.shield.concat(roles.line);
@@ -258,8 +258,8 @@
       else { const rows = place(front, cols, spBase * (form === 'shield' ? 3 : 2), form === 'shield' ? spBase * .85 : spBase); }
       const width = cols * spBase;
       roles.ram.forEach((z, k) => out.set(z, [spBase * .3, (k - (roles.ram.length - 1) / 2) * spBase * 2.4]));
-      roles.rear.forEach((z, k) => out.set(z, [-spBase * 1.5 - Math.floor(k / 8) * spBase, ((k % 8) - 3.5) * spBase]));
-      roles.skirm.forEach((z, k) => { const side = k % 2 ? 1 : -1, row = Math.floor(k / 2); out.set(z, [spBase * (1.5 - row * .9), side * (width / 2 + spBase * 1.5)]); });
+      roles.rear.forEach((z, k) => out.set(z, [-spBase * 2.4 - Math.floor(k / 8) * spBase, ((k % 8) - 3.5) * spBase]));
+      roles.skirm.forEach((z, k) => { const side = k % 2 ? 1 : -1, row = Math.floor(k / 2); out.set(z, [spBase * (1.5 - row * .9), side * (width / 2 + spBase * 2.3)]); });
     }
     g.slots = out; g.slotT = .3;
   }
@@ -455,26 +455,45 @@
   // ---------------- drawing ----------------
   old.overlay = v5DrawWorldOverlay;
   v5DrawWorldOverlay = function (t) { old.overlay(t); try { drawGroups(t); drawFx(t); } catch (e) {} };
+  // v5.8.7 readability: no outline box. Each group gets a faint ground tint (its own hue) and a translucent bone path arrow
+  // showing its planned route (main push / flank swing / pincer / feint); the commander carries a large marching banner.
+  const VIS = API.VIS = { bannerScale: 1.55, tintA: .075, pathA: .32 };
+  const HUES = ['226,208,170', '176,156,214', '206,128,96', '156,186,132'];
+  const PATHC = { main: '232,218,186', flank: '240,160,100', pincer: '228,96,84', feint: '244,196,110', herald: '214,206,186' };
+  API.pathKind = g => g.role === 'feint' ? 'feint' : g.tactics.includes('pincer') ? 'pincer' : g.tactics.includes('flank') ? 'flank' : g.herald ? 'herald' : 'main';
+  function pathPoints(g) { const c = g.cmd, B = G.base; if (!c || !B) return null; const pts = [[c.x, c.y]]; let lx = c.x, ly = c.y;
+    if ((g.state === 'march' || g.state === 'retreat') && g.route) { for (let i = g.ri; i < g.route.length && pts.length < 60; i++) { const p = g.route[i]; if (Math.hypot(p.x - lx, p.y - ly) >= 48 || i === g.route.length - 1) { pts.push([p.x, p.y]); lx = p.x; ly = p.y; } } }
+    if (g.state === 'retreat') return pts.length > 1 ? pts : null;
+    const tg = g.state === 'advance' && g.target ? g.target : null; let ex, ey;
+    if (tg) { ex = tg.x; ey = tg.y; } else { const dx = B.x - lx, dy = B.y - ly, d = Math.hypot(dx, dy) || 1, k = Math.min(.55, 260 / d + .2); ex = lx + dx * k; ey = ly + dy * k; }
+    if (Math.hypot(ex - lx, ey - ly) > 30) pts.push([ex, ey]); return pts.length > 1 ? pts : null; }
+  API.pathPoints = pathPoints;
+  function drawPath(g, pts, t) { const kind = API.pathKind(g), col = PATHC[kind], a = VIS.pathA; API.pathDraws = (API.pathDraws || 0) + 1;
+    ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    const line = () => { ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]); };
+    line(); ctx.strokeStyle = 'rgba(10,6,4,.3)'; ctx.lineWidth = 11; ctx.stroke();
+    line(); ctx.strokeStyle = `rgba(${col},${a})`; ctx.lineWidth = 4; if (kind === 'feint') ctx.setLineDash([14, 12]); ctx.lineDashOffset = -t * 30; ctx.stroke(); ctx.setLineDash([]);
+    // marching chevrons along the path (bone notches), drifting forward
+    let acc = (t * 40) % 80; ctx.strokeStyle = `rgba(${col},${a * 1.4})`; ctx.lineWidth = 2.5;
+    for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], L = Math.hypot(x1 - x0, y1 - y0); if (!L) continue; const ux = (x1 - x0) / L, uy = (y1 - y0) / L;
+      while (acc < L) { const cx = x0 + ux * acc, cy = y0 + uy * acc; ctx.beginPath(); ctx.moveTo(cx - ux * 7 - uy * 7, cy - uy * 7 + ux * 7); ctx.lineTo(cx, cy); ctx.lineTo(cx - ux * 7 + uy * 7, cy - uy * 7 - ux * 7); ctx.stroke(); acc += 80; } acc -= L; }
+    // arrowhead
+    const [x1, y1] = pts[pts.length - 1], [x0, y0] = pts[pts.length - 2], L = Math.hypot(x1 - x0, y1 - y0) || 1, ux = (x1 - x0) / L, uy = (y1 - y0) / L, S = 20;
+    ctx.beginPath(); ctx.moveTo(x1 + ux * 6, y1 + uy * 6); ctx.lineTo(x1 - ux * S - uy * S * .7, y1 - uy * S + ux * S * .7); ctx.lineTo(x1 - ux * S * .55, y1 - uy * S * .55); ctx.lineTo(x1 - ux * S + uy * S * .7, y1 - uy * S - ux * S * .7); ctx.closePath();
+    ctx.fillStyle = `rgba(${col},${a * 1.5})`; ctx.fill(); ctx.strokeStyle = 'rgba(10,6,4,.45)'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.restore(); }
+  function drawTint(g) { if (!g.members.length) return; let sx = 0, sy = 0, n = 0; for (const z of g.members) { if (!z.alive || z.cfight > G.time) continue; sx += z.x; sy += z.y; n++; } if (n < 3) return;
+    const mx = sx / n, my = sy / n; let rr = 0; for (const z of g.members) { if (!z.alive || z.cfight > G.time) continue; const d = Math.hypot(z.x - mx, z.y - my); if (d < 420) rr = Math.max(rr, d); } rr = Math.max(50, rr + 24);
+    const hue = g.role === 'feint' ? PATHC.feint : HUES[g.id % HUES.length]; const gr = ctx.createRadialGradient(mx, my, rr * .2, mx, my, rr);
+    gr.addColorStop(0, `rgba(${hue},${VIS.tintA})`); gr.addColorStop(.75, `rgba(${hue},${VIS.tintA * .6})`); gr.addColorStop(1, `rgba(${hue},0)`);
+    ctx.save(); ctx.fillStyle = gr; ctx.beginPath(); ctx.ellipse(mx, my, rr, rr * .8, 0, 0, 7); ctx.fill(); ctx.restore(); API.tintDraws = (API.tintDraws || 0) + 1; }
   function drawGroups(t) {
     for (const g of groups.values()) { const c = g.cmd; if (!c || !c.alive || g.state === 'done' || g.state === 'broken') continue;
-      if (!c.vis && !g.members.some(z => z.vis)) continue; // no outlines through the fog
-      const showForm = g.state !== 'engage';
-      if (showForm && g.members.length) { let mnF = 1e9, mxF = -1e9, mnL = 1e9, mxL = -1e9; const nx = -g.hy, ny = g.hx;
-        for (const z of g.members) { const sp = slotPos(g, z); if (sp && Math.abs(z.x - sp[0]) + Math.abs(z.y - sp[1]) > 150) continue; const dx = z.x - g.ax, dy = z.y - g.ay; const f = dx * g.hx + dy * g.hy, l = dx * nx + dy * ny; if (f < mnF) mnF = f; if (f > mxF) mxF = f; if (l < mnL) mnL = l; if (l > mxL) mxL = l; }
-        if (mnF > mxF) { mnF = mxF = mnL = mxL = 0; } mnF = Math.min(mnF, 0) - 18; mxF = Math.max(mxF, 0) + 18; mnL -= 18; mxL += 18; const P = (f, l) => [g.ax + g.hx * f + nx * l, g.ay + g.hy * f + ny * l];
-        const col = g.role === 'feint' ? '255,190,90' : g.state === 'retreat' ? '160,200,255' : '255,90,70';
-        ctx.save(); ctx.strokeStyle = `rgba(${col},${.34 + .08 * Math.sin(t * 3)})`; ctx.lineWidth = 2.5; ctx.setLineDash([10, 8]); ctx.beginPath();
-        if (g.form === 'wedge') { const a = P(mxF + 10, (mnL + mxL) / 2), b = P(mnF, mnL), d = P(mnF, mxL); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(d[0], d[1]); ctx.closePath(); }
-        else { const a = P(mxF, mnL), b = P(mxF, mxL), d = P(mnF, mxL), e = P(mnF, mnL); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(d[0], d[1]); ctx.lineTo(e[0], e[1]); ctx.closePath(); }
-        ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = `rgba(${col},.06)`; ctx.fill();
-        // facing chevron at the front
-        const m = P(mxF + 16, (mnL + mxL) / 2), l1 = P(mxF + 2, (mnL + mxL) / 2 - 14), l2 = P(mxF + 2, (mnL + mxL) / 2 + 14);
-        ctx.strokeStyle = `rgba(${col},.38)`; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(l1[0], l1[1]); ctx.lineTo(m[0], m[1]); ctx.lineTo(l2[0], l2[1]); ctx.stroke();
-        if (g.state === 'march' && g.route && g.ri < g.route.length) { ctx.strokeStyle = `rgba(${col},.12)`; ctx.lineWidth = 2; ctx.setLineDash([4, 10]); ctx.beginPath(); ctx.moveTo(c.x, c.y);
-          for (let i = g.ri; i < Math.min(g.route.length, g.ri + 6); i++) ctx.lineTo(g.route[i].x, g.route[i].y); ctx.stroke(); ctx.setLineDash([]); }
-        ctx.restore(); }
-      // commander banner (drawn standard, no text) + bark
-      ctx.save(); const bTop = drawStandard(c.x, c.y, c.r, t, g.role, 0, 1, g.recov); const y0 = bTop - 6; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+      if (!c.vis && !g.members.some(z => z.vis)) continue; // nothing through the fog
+      if (g.state !== 'engage') { drawTint(g); if (g.state !== 'muster') { const pts = pathPoints(g); if (pts) drawPath(g, pts, t); } }
+      // marching banner (drawn standard, no text) + bark
+      const lean = g.state === 'march' || g.state === 'advance' ? Math.max(-.14, Math.min(.14, g.hx * .14)) : 0;
+      ctx.save(); const bTop = drawStandard(c.x, c.y, c.r, t, g.role, lean, 1, g.recov); const y0 = bTop - 6; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
       if (g.barkT > 0 && g.barkTxt) { ctx.globalAlpha = Math.min(1, g.barkT); ctx.font = 'bold 12px sans-serif'; const bw = ctx.measureText(g.barkTxt).width + 14; ctx.fillStyle = 'rgba(20,10,8,.8)'; ctx.fillRect(c.x - bw / 2, y0 - 34, bw, 18); ctx.fillStyle = '#ffd9a0'; ctx.fillText(g.barkTxt, c.x, y0 - 21); }
       ctx.restore(); }
   }
@@ -482,8 +501,9 @@
   // tilt (radians) and alpha are for the falling banner. Returns the top y.
   function bannerH(r) { return Math.max(34, Math.min(62, r * 1.7 + 14)); }
   function drawStandard(x, y, r, t, role, tilt, alpha, recov) {
-    API.bannerDraws = (API.bannerDraws || 0) + 1; const H = bannerH(r), px = x + r * .55, py = y - r * .25; const top = py - H;
-    ctx.save(); ctx.translate(px, py); if (tilt) ctx.rotate(tilt); ctx.globalAlpha *= alpha;
+    API.bannerDraws = (API.bannerDraws || 0) + 1; const H = bannerH(r), px = x + r * .55, py = y - r * .25; const SC = VIS.bannerScale * Math.max(1, Math.min(1.5, 1 / (cam.z || 1))); const top = py - H * SC;
+    ctx.save(); ctx.translate(px, py); if (tilt) ctx.rotate(tilt); ctx.scale(SC, SC); ctx.globalAlpha *= alpha;
+    ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(0, 2, 5, 2, 0, 0, 7); ctx.fill();
     // pole (femur): bone shaft with knobs, dark outline
     ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(20,14,10,.85)'; ctx.lineWidth = 4.2; ctx.beginPath(); ctx.moveTo(0, 2); ctx.lineTo(0, -H); ctx.stroke();
     ctx.strokeStyle = '#cfc2a2'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(0, 2); ctx.lineTo(0, -H); ctx.stroke();
