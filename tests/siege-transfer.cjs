@@ -10,7 +10,7 @@ const {chromium}=require('playwright');
       const schedule=window.requestAnimationFrame.bind(window);
       window.requestAnimationFrame=callback=>schedule(time=>{if(window.__game?.G?.siege)window.__game.G.paused=true;callback(time);});
     });
-    await page.goto('http://127.0.0.1:8768/?lowmem=1');
+    await page.goto((process.env.GAME_URL||'http://127.0.0.1:8768')+'/?lowmem=1');
     await page.waitForFunction(()=>!!window.__game?.siege,null,{timeout:60000});
     const fixture=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../necromancer-play-session/victory-save.json'),'utf8'));
     const expected=await page.evaluate(d=>{

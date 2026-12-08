@@ -4,7 +4,7 @@ const {chromium}=require('playwright');
  const browser=await chromium.launch({headless:true,...(process.env.PLAYTEST_CHROMIUM?{executablePath:process.env.PLAYTEST_CHROMIUM}:{})});
  try{
   const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(String(e)));
-  await page.goto('http://127.0.0.1:8768/?lowmem=1');await page.waitForFunction(()=>window.__game?.officerTactics,null,{timeout:60000});
+  await page.goto((process.env.GAME_URL||'http://127.0.0.1:8768')+'/?lowmem=1');await page.waitForFunction(()=>window.__game?.officerTactics,null,{timeout:60000});
   const checks=await page.evaluate(()=>{
    newGame(false,831);chooseDoctrine('commander');startGame(60,48);G.paused=true;
    const h=G.hero,a=__game.officerTactics,out=[],check=(ok,label)=>{if(!ok)throw Error(label);out.push(label);};

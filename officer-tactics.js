@@ -22,7 +22,7 @@
  }
  const eligible=u=>u&&!u.dead&&!u.unranked&&!u.temp&&!u.revenant&&['warrior','mage'].includes(u.utype)&&(u.rank||0)>=10;
  const roles={
-  bulwark:{type:'warrior',name:'Bulwark',color:'#80bdd5',text:'Braces to reduce nearby allied and tower damage by 20%. Shield Rush drives the front rank backward. Slower movement and lighter attacks.',choices:{bastion:'Bastion: protection improves to 30%.',breaker:'Breaker: stronger rush and heavier collision impact.'}},
+  bulwark:{type:'warrior',name:'Bulwark',color:'#80bdd5',text:'Braces to reduce nearby allied and tower damage by 20%. Command Shield Rush [Shift+R] to break shields and drive the front rank backward. Slower movement and lighter attacks.',choices:{bastion:'Bastion: protection improves to 30%.',breaker:'Breaker: stronger rush and heavier collision impact.'}},
   reaver:{type:'warrior',name:'Reaver',color:'#db986c',text:'Faster movement and stronger attacks. A close-range sweep damages groups, with no protective aura.',choices:{whirlwind:'Whirlwind: wider sweeps hit more enemies.',pursuer:'Pursuer: faster movement and faster sweep recovery.'}},
   frost:{type:'mage',name:'Frostbinder',color:'#95e4f7',text:'Bolts build ice on individual enemies, slowing them. Lower direct damage. Colonel training unlocks freezing.',choices:{glacier:'Glacier: three ice stacks freeze ordinary enemies for 1.5 seconds.',shatter:'Shatter: four stacks freeze briefly; towers deal extra damage to chilled targets.'}},
   hex:{type:'mage',name:'Hexcaster',color:'#d3a0e6',text:'Marks a dangerous enemy, weakening its armour and amplifying allied damage. Gives up Frost Nova and the general-purpose mage spell kit.',choices:{rupture:'Rupture: marks strip 80% of armour.',doom:'Doom: towers and focused siege ammunition exploit the mark.'}}
@@ -90,8 +90,9 @@
   const angle=u.rushFace??u.face,dx=Math.cos(angle),dy=Math.sin(angle),power=u.colonelTraining==='breaker'?620:450;
   let count=0;hashQuery(zh,u.x+dx*35,u.y+dy*35,125,z=>{
    if(count>=8||!visible(z)||z.siegeStructure||dist(z.x,z.y,u.x,u.y)>120)return;
+   if(u.manualRush&&(u.rushHits>=8||z.rushHitSerial===u.rushSerial))return;
    const d=dist(z.x,z.y,u.x,u.y)||1;if(((z.x-u.x)*dx+(z.y-u.y)*dy)/d<-.1)return;
-   count++;old.hurt(z,u.dmg*1.1,'minion',false,u);if(z.alive)push(z,dx+(z.x-u.x)/200,dy+(z.y-u.y)/200,power,u);else flingBody(z,dx,dy,power);
+   count++;if(u.manualRush){u.rushHits++;z.rushHitSerial=u.rushSerial;}window.__game.combatLoop?.breakGuard(z,u);old.hurt(z,u.dmg*1.1,'minion',false,u);if(z.alive)push(z,dx+(z.x-u.x)/200,dy+(z.y-u.y)/200,power,u);else flingBody(z,dx,dy,power);
   });
   if(count&&inView(u.x,u.y,150)){ring(u.x+dx*25,u.y+dy*25,52,'#d4c6a6',.3,4);sfx('boom',u.x,u.y,.45);G.shake=Math.max(G.shake||0,2);}
  }
@@ -99,13 +100,8 @@
   if(!eligible(u)||!u.specialisation)return;u.roleCd=(u.roleCd||0)-dt;if(u.roleCd>0)return;
   const spec=u.specialisation;
   if(spec==='bulwark'){
-   const t=nearestZ(u.x,u.y,150);if(!t||t.siegeStructure){u.roleCd=.5;return;}
-   const d=dist(u.x,u.y,t.x,t.y),advance=['attack','amove'].includes(u.order?.type)&&(!u.command||u.command.type==='assault')&&u.hp>u.maxHp*.4;
-   if(!advance&&d>85){u.roleCd=.5;return;}
-   u.roleCd=10;u.rushFace=Math.atan2(t.y-u.y,t.x-u.x);u.face=u.rushFace;
-   const travel=advance?Math.min(95,Math.max(0,d-u.r-t.r-3)):0;
-   if(travel>10){u.rushLeft=.25;u.rushVX=Math.cos(u.face)*travel/.25;u.rushVY=Math.sin(u.face)*travel/.25;}
-   else impact(u);
+   // Shield Rush is a deliberate command; a stationary Bulwark still protects allies.
+   return;
   }else if(spec==='reaver'){
    if(!nearestZ(u.x,u.y,100)){u.roleCd=.5;return;}
    u.roleCd=u.colonelTraining==='pursuer'?5:7;const radius=u.colonelTraining==='whirlwind'?135:95;let n=0;
@@ -143,7 +139,7 @@
   if(u.stagT>0)return old.update(u,dt);
   if(!u.dead&&u.rushLeft>0){
    const step=Math.min(dt,u.rushLeft),n=Math.max(1,Math.ceil(Math.hypot(u.rushVX,u.rushVY)*step/8)),x=u.x,y=u.y;
-   for(let k=0;k<n;k++)tryMove(u,u.rushVX*step/n,u.rushVY*step/n);
+   for(let k=0;k<n;k++){tryMove(u,u.rushVX*step/n,u.rushVY*step/n);if(u.manualRush&&nearestZ(u.x,u.y,65))impact(u);}
    u.rushLeft=Math.max(0,u.rushLeft-step);u.vx=u.rushVX;u.vy=u.rushVY;u.cd-=dt;u.roleCd=Math.max(0,(u.roleCd||0)-dt);
    if(!u.rushLeft||dist(u.x,u.y,x,y)<1){u.rushLeft=0;u.vx=u.vy=0;impact(u);}return;
   }return old.update(u,dt);
