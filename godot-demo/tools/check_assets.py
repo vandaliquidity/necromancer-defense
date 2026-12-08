@@ -37,6 +37,12 @@ for name in ['assault_tank','siege_tower','necromancer','skeleton','mage','zombi
             if 'WEIGHTS_0' in prim['attributes']:
                 weights=array(prim['attributes']['WEIGHTS_0'])
                 assert np.isfinite(weights).all() and np.allclose(weights.sum(axis=1),1,atol=.002)
+                if name=='skeleton':
+                    assert np.all(np.count_nonzero(weights>.001,axis=1)==1),'Rigid bones and held weapons must not inherit other joint weights'
+                    if material.get('name') in ('BladeSteel','HonedEdge'):
+                        hand_slots={i for i,node in enumerate(doc['skins'][0]['joints']) if doc['nodes'][node].get('name','').startswith('Hand')}
+                        joints=array(prim['attributes']['JOINTS_0'])
+                        assert set(joints[weights>.001].ravel()).issubset(hand_slots),'Held weapon geometry must follow a hand joint'
             triangles+=len(indices)//3
     if name in ('skeleton','mage','zombie'):
         assert doc.get('animations'),name+' must animate'

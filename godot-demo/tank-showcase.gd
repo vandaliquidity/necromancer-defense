@@ -36,11 +36,16 @@ var warrior: Node3D
 var warrior_mode := false
 var title_label: Label
 var subtitle_label: Label
+var sword_guard: Node3D
+var detail_kind := ""
+var detail_capture := false
+var weapon_fill: DirectionalLight3D
 const PERIMETER := 8.0+TAU*0.48
 
 func _ready() -> void:
 	var args = OS.get_cmdline_user_args()
-	capture = args.has("--capture")
+	detail_capture = args.has("--detail-capture")
+	capture = args.has("--capture") or detail_capture
 	benchmark = args.has("--benchmark")
 	full = RenderingServer.get_current_rendering_method() != "gl_compatibility"
 	_build_stage()
@@ -60,6 +65,10 @@ func _ready() -> void:
 	_build_ui()
 	if args.has("--detail") or capture:_detail_view()
 	if args.has("--warrior"):_show_warrior()
+	if args.has("--hands"):_show_hands(false)
+	if args.has("--shield-hand"):_show_hands(true)
+	if args.has("--sword"):_show_sword()
+	if args.has("--spear"):_show_spear()
 	if args.has("--rear"):azimuth = 2.5
 	if args.has("--front"):azimuth = 0.04
 	if args.has("--still"):call_deferred("_still")
@@ -110,6 +119,13 @@ func _build_stage() -> void:
 		light.directional_shadow_max_distance = 30
 		light.shadow_blur = 2.5
 		add_child(light)
+	weapon_fill = DirectionalLight3D.new()
+	weapon_fill.rotation_degrees = Vector3(30,90,0)
+	weapon_fill.light_color = Color(0.75,0.81,0.92)
+	weapon_fill.light_energy = 0.55
+	weapon_fill.shadow_enabled = false
+	weapon_fill.visible = false
+	add_child(weapon_fill)
 	var ground = MeshInstance3D.new()
 	var plane = PlaneMesh.new()
 	plane.size = Vector2(200,200)
@@ -174,7 +190,7 @@ func _build_ui() -> void:
 	layer.add_child(fps)
 	var controls = Label.new()
 	controls.position = Vector2(30,680)
-	controls.text = "DRAG orbit   WHEEL zoom   SPACE animate   M drive   F fire   C crew   A turntable   1–5 views   B battle"
+	controls.text = "DRAG orbit   WHEEL zoom   SPACE animate   M drive   F fire   C crew   A turntable   1–9 views   B battle"
 	controls.add_theme_font_size_override("font_size",12)
 	controls.add_theme_color_override("font_color",Color(0.65,0.63,0.59))
 	layer.add_child(controls)
@@ -200,17 +216,41 @@ func _process(delta: float) -> void:
 				mark_distance = ground_distance
 	if orbit:azimuth += dt*0.13
 	if capture:
-		if elapsed<20:
+		if detail_capture:
+			if elapsed<6:
+				if detail_kind!="warrior":_show_warrior()
+				azimuth = 0.55+elapsed*0.06
+			elif elapsed<12:
+				if detail_kind!="hands":_show_hands(false)
+				azimuth = -0.65+(elapsed-6)*0.04
+			elif elapsed<20:
+				if detail_kind!="sword":_show_sword()
+				azimuth = 0.65+(elapsed-12)*0.035
+			elif elapsed<26:
+				if detail_kind!="spear":_show_spear()
+				azimuth = 0.35+(elapsed-20)*0.04
+			else:
+				if detail_kind!="shield-hand":_show_hands(true)
+				azimuth = -0.65+(elapsed-26)*0.04
+		elif elapsed<20:
 			azimuth = 0.45+elapsed*0.10
 			driving = elapsed>8
 		else:
-			if not warrior_mode:_show_warrior()
-			azimuth = 0.5+(elapsed-20)*0.15
+			if elapsed<23:
+				if detail_kind!="warrior":_show_warrior()
+				azimuth = 0.5+(elapsed-20)*0.15
+			elif elapsed<25.5:
+				if detail_kind!="hands":_show_hands(false)
+				azimuth = -0.65+(elapsed-23)*0.08
+			else:
+				if detail_kind!="sword":_show_sword()
+				azimuth = 0.65+(elapsed-25.5)*0.08
 		if elapsed>8 and elapsed<8.1:_fire()
 		if elapsed>18 and elapsed<18.1:_fire()
-		if elapsed>=28:get_tree().quit()
-	if warrior_mode:
+		if elapsed>=(32 if detail_capture else 28):get_tree().quit()
+	if warrior_mode and warrior:
 		for player in warrior.find_children("*","AnimationPlayer",true,false):player.speed_scale = 1.0 if moving else 0.0
+	weapon_fill.visible = detail_kind=="sword"
 	recoil = max(0,recoil-dt*2.5)
 	barrel.position = barrel_home+Vector3(-sin(recoil*PI)*0.18,0,0)
 	flash.light_energy = max(0,(recoil-.55)*6)
@@ -274,14 +314,18 @@ func _detail_view() -> void:
 	distance = 14
 
 func _restore_tank() -> void:
+	detail_kind = ""
 	warrior_mode = false
 	model.visible = true
 	if warrior:warrior.hide()
+	if sword_guard:sword_guard.hide()
 	focus = Vector3(ground_distance,1.65,0)
 	if title_label:title_label.text = "BONEBREAKER"
 	if subtitle_label:subtitle_label.text = "ASSAULT TANK / NATIVE GODOT ART REVIEW"
 
 func _show_warrior() -> void:
+	detail_kind = "warrior"
+	if sword_guard:sword_guard.hide()
 	if not warrior:
 		warrior = load("res://assets/skeleton.glb").instantiate()
 		add_child(warrior)
@@ -304,6 +348,52 @@ func _show_warrior() -> void:
 	distance = 5
 	title_label.text = "OSSUARY GUARD"
 	subtitle_label.text = "ARMOURED SKELETON / NATIVE GODOT ART REVIEW"
+
+func _show_hands(shield_hand: bool) -> void:
+	_show_warrior()
+	moving = false
+	for player in warrior.find_children("*","AnimationPlayer",true,false):
+		player.seek(0,true)
+		player.speed_scale = 0
+	detail_kind = "shield-hand" if shield_hand else "hands"
+	focus = Vector3(0.20,1.02,8.32) if shield_hand else Vector3(0.28,1.13,7.75)
+	camera.size = 0.36
+	azimuth = -0.65
+	elevation = 0.20
+	title_label.text = "SHIELD GRIP" if shield_hand else "SKELETAL HAND"
+	subtitle_label.text = "PALM / FINGERS / OPPOSABLE THUMB"
+
+func _show_sword() -> void:
+	if not sword_guard:
+		sword_guard = load("res://assets/tank/armoured-crew.glb").instantiate()
+		add_child(sword_guard)
+		for pose in sword_guard.find_children("CrewPose*","Node3D",true,false):pose.visible = str(pose.name)=="CrewPose2"
+		sword_guard.position = Vector3(0,0,8)
+	if warrior:warrior.hide()
+	model.hide()
+	sword_guard.show()
+	warrior_mode = true
+	detail_kind = "sword"
+	driving = false
+	moving = false
+	focus = Vector3(0.57,1.57,7.75)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 1.15
+	azimuth = 0.65
+	elevation = 0.12
+	distance = 5
+	title_label.text = "OSSUARY BLADE"
+	subtitle_label.text = "FULLER / HONED EDGES / WRAPPED HILT"
+
+func _show_spear() -> void:
+	_show_hands(false)
+	detail_kind = "spear"
+	focus = Vector3(0.55,2.10,7.75)
+	camera.size = 0.60
+	azimuth = 0.35
+	elevation = 0.12
+	title_label.text = "OSSUARY SPEAR"
+	subtitle_label.text = "FORGED HEAD / PINNED SOCKET / ASH SHAFT"
 
 func _stamp_tracks() -> void:
 	for side in [-1,1]:
@@ -342,11 +432,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_3:_restore_tank();camera.projection = Camera3D.PROJECTION_PERSPECTIVE;azimuth = 2.5;elevation = 0.50;distance = 11.8
 			KEY_4:_detail_view()
 			KEY_5:_show_warrior()
+			KEY_6:_show_hands(false)
+			KEY_7:_show_sword()
+			KEY_8:_show_hands(true)
+			KEY_9:_show_spear()
 			KEY_B:get_tree().change_scene_to_file("res://main.tscn")
 
 func _still() -> void:
 	for i in range(24):await RenderingServer.frame_post_draw
-	var name = "warrior" if warrior_mode else "detail" if OS.get_cmdline_user_args().has("--detail") else "rear" if OS.get_cmdline_user_args().has("--rear") else "front" if OS.get_cmdline_user_args().has("--front") else "hero"
+	var name = detail_kind if detail_kind!="" else "detail" if OS.get_cmdline_user_args().has("--detail") else "rear" if OS.get_cmdline_user_args().has("--rear") else "front" if OS.get_cmdline_user_args().has("--front") else "hero"
 	get_viewport().get_texture().get_image().save_png("res://qa/tank-"+name+".png")
 	print("TANK_STILL ",name)
 	get_tree().quit()
@@ -382,6 +476,14 @@ func _qa() -> void:
 	players[0].advance(0.31)
 	assert(before_rotation.angle_to(rigs[0].get_bone_pose_rotation(thigh))>0.01,"Walking must articulate the skeleton joints")
 	assert(not model.visible and warrior.visible)
+	_show_hands(false)
+	assert(not moving and detail_kind=="hands")
+	_show_sword()
+	assert(sword_guard.visible and not warrior.visible)
+	_show_hands(true)
+	assert(warrior.visible and not sword_guard.visible and detail_kind=="shield-hand")
+	_show_spear()
+	assert(warrior.visible and detail_kind=="spear")
 	_restore_tank()
 	assert(model.visible and not warrior.visible)
 	print("TANK_QA_PASS tracks wheels instancing recoil drive four_crew_poses skeleton_rig walking_joints")

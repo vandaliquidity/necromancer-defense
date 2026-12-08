@@ -9,10 +9,16 @@ from mathutils import Quaternion
 
 def export(api,art):
  g=api;mesh=g['mesh'];bone=g['bone'];sphere=g['sphere'];box=g['box'];cylinder=g['cylinder'];M=g['M'];root=g['ROOT'];out=g['OUT'];objects=g['all_objects']
+ import hand_weapons as hw
+ hw.bind(api)
  skull=np.load(root/'tools/skull-troop.npz')
+ rest_arms={}
  active=['Spine'];old_finish=g['finish']
  def tagged_finish(obj,*args,**kwargs):
   obj=old_finish(obj,*args,**kwargs)
+  # Cached primitive meshes must remain unweighted. Each anatomical part gets
+  # its own deform data before joining, otherwise later parts inherit groups.
+  obj.data=obj.data.copy()
   group=obj.vertex_groups.get(active[0]) or obj.vertex_groups.new(name=active[0])
   group.add(list(range(len(obj.data.vertices))),1.0,'REPLACE')
   return obj
@@ -96,40 +102,42 @@ def export(api,art):
   for i in range(6):box('Lower tooth',(.112,(i-2.5)*.010,1.505),(.009,.008,.014),'Ivory',.001)
   # Outer arm carries a full-sized convex kite shield; inner arm holds the weapon.
   shield_hand=Vector((.20,side*.32,1.02));weapon_hand=Vector((.28,-side*.25,1.13 if not aim else 1.25))
-  for s,hand in [(side,shield_hand),(-side,weapon_hand)]:
+  weapon_axis=Vector((.24 if pose==0 else .09,0,.86)).normalized() if pose<2 else Vector((.62 if pose==2 else -.28,0,.75)).normalized()
+  for s,grip in [(side,shield_hand),(-side,weapon_hand)]:
    arm='L' if s<0 else 'R';active[0]='UpperArm.'+arm
-   shoulder=Vector((.01,s*.205,1.37));elbow=Vector((.07,s*.30,1.12 if s==side else 1.06))
+   axis=Vector((0,0,1)) if s==side else weapon_axis
+   wrist=hw.wrist(grip,axis)
+   shoulder=Vector((.01,s*.205,1.37))
+   elbow=Vector((-.07 if s==side else -.025,s*.29,1.10 if not aim or s==side else 1.14))
    bone('Humerus',[shoulder,elbow],.025,.023,steps=3,sides=8)
    sphere('Elbow joint',elbow,(.031,.029,.029),'Ivory',10)
    active[0]='Forearm.'+arm
-   bone('Radius',[elbow+Vector((.012,0,0)),hand+Vector((.012,0,0))],.015,.014,steps=3,sides=7)
-   bone('Ulna',[elbow-Vector((.012,0,0)),hand-Vector((.012,0,0))],.015,.014,steps=3,sides=7)
+   bone('Radius',[elbow+Vector((.012,0,0)),wrist+Vector((.012,0,0))],.015,.014,steps=3,sides=7)
+   bone('Ulna',[elbow-Vector((.012,0,0)),wrist-Vector((.012,0,0))],.015,.014,steps=3,sides=7)
    active[0]='Hand.'+arm
-   for finger in range(4):
-    off=Vector((0,(finger-1.5)*.013,0))
-    bone('Finger phalanges',[hand+off,hand+off+Vector((.035,0,-.012)),hand+off+Vector((.04,0,-.036))],.0065,.0055,steps=2,sides=5)
+   hw.hand(grip,axis,arm)
+   if pose==0:rest_arms[arm]=(shoulder,elbow,wrist,grip+axis*.025)
   center=shield_hand+Vector((.01,side*.055,-.025));outline=[(-.16,.23),(.15,.23),(.19,.02),(.12,-.16),(0,-.34),(-.12,-.16),(-.19,.02)]
   active[0]='Hand.'+('L' if side<0 else 'R')
   v=[(center.x,center.y+side*.055,center.z)]
   v += [(center.x+x,center.y,center.z+z)for x,z in outline]
   f=[(0,1+i,1+(i+1)%len(outline))for i in range(len(outline))]
   shield=mesh('Convex purple kite shield',v,f,'Cloth',smooth=True,uv=[(.5,.5)]+[(x+.5,z+.5)for x,z in outline])
+  front=[Vector(p)-Vector((0,side*.002,0))for p in v]
+  back=[p-Vector((0,side*.020,0))for p in front]
+  core_faces=f[:]+[tuple(i+len(v)for i in reversed(face))for face in f]
+  for i in range(1,len(v)):
+   j=1+i%(len(v)-1);core_faces.append((i,j,j+len(v),i+len(v)))
+  core_uv=[(.5,.5)]+[(x+.5,z+.5)for x,z in outline]
+  mesh('Solid oak shield core',front+back,core_faces,'Oak',smooth=True,uv=core_uv+core_uv)
   for i in range(len(outline)):
    bone('Forged shield rim',[v[i+1],v[(i+1)%len(outline)+1]],.012,.012,steps=1,sides=6,mat='Iron')
   art.crest((center.x,center.y+side*.066,center.z+.02),side,.30)
-  # Spears angle forward over the wall; alternate crew carry raised swords.
+  active[0]='Hand.'+('L' if side<0 else 'R')
+  hw.shield_handle(shield_hand,side)
   active[0]='Hand.'+('L' if side>0 else 'R')
-  if pose<2:
-   end=weapon_hand+Vector((.24 if pose==0 else .09,0,.86));base=weapon_hand-Vector((.22,0,.70))
-   cylinder('Ash spear shaft',base,end,.014,'Oak',8)
-   a=end;points=[a+Vector((-.035,0,0)),a+Vector((0,0,.25)),a+Vector((.045,0,.02)),a+Vector((0,-.015,.065)),a+Vector((0,.015,.065))]
-   mesh('Forged leaf spearhead',points,[(0,1,3),(1,2,3),(0,4,1),(1,4,2),(0,3,2,4)],'SteelEdge',smooth=False)
-  else:
-   direction=Vector((.62 if pose==2 else -.28,0,.75)).normalized();cross=Vector((0,1,0));base=weapon_hand+direction*.05;tip=base+direction*.72
-   verts=[base-cross*.045,base+cross*.045,tip,base+Vector((.015,0,0))+direction*.30,base-Vector((.015,0,0))+direction*.30]
-   mesh('Bevelled sword blade',verts,[(0,2,3),(2,1,3),(0,4,2),(1,2,4)],'SteelEdge',smooth=False)
-   cylinder('Sword crossguard',base-cross*.10,base+cross*.10,.012,'Iron',8)
-   cylinder('Wrapped sword grip',weapon_hand-direction*.10,base,.020,'Oak',8)
+  if pose<2:hw.spear(weapon_hand,weapon_axis)
+  else:hw.sword(weapon_hand,weapon_axis)
   # Consolidate each pose without touching shared cached geometry used by others.
   pieces=objects[start:];bpy.ops.object.select_all(action='DESELECT')
   for o in pieces:o.select_set(True)
@@ -151,8 +159,9 @@ def export(api,art):
  for s,tag in [(-1,'L'),(1,'R')]:
   knee=(.08+s*.025,s*.10,.47);ankle=(.02,s*.10,.10)
   specs.extend([('Thigh.'+tag,(-.025,s*.08,.82),knee,'Pelvis'),('Shin.'+tag,knee,ankle,'Thigh.'+tag),('Foot.'+tag,ankle,(.15,s*.10,.04),'Shin.'+tag)])
-  hand=(.20,-.32,1.02)if s<0 else(.28,.25,1.13)
-  specs.extend([('UpperArm.'+tag,(.01,s*.205,1.37),(.07,s*.30,1.12),'Chest'),('Forearm.'+tag,(.07,s*.30,1.12),hand,'UpperArm.'+tag),('Hand.'+tag,hand,tuple(Vector(hand)+Vector((.06,0,0))),'Forearm.'+tag)])
+  shoulder,elbow,wrist,tip=rest_arms[tag]
+  specs.extend([('UpperArm.'+tag,shoulder,elbow,'Chest'),('Forearm.'+tag,elbow,wrist,'UpperArm.'+tag),('Hand.'+tag,wrist,tip,'Forearm.'+tag)])
+
  for name,a,b,parent in specs:
   eb=arm_data.edit_bones.new(name);eb.head=a;eb.tail=b
   if parent:eb.parent=arm_data.edit_bones[parent]

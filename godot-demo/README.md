@@ -16,7 +16,15 @@ The latest art pass seats broad overlapping bone plates against the iron hull, r
 
 The skeletons themselves are upgraded: anatomical skulls and mandibles, paired ribs and lower-leg bones, fingers, heel/tarsal bones, layered pauldrons, purple mantles and waist cloth, convex shields and posed spears/swords. Four guard poses are used aboard the tank. The common `assets/skeleton.glb` uses the same design with a 17-joint rig and walking cycle, so ground skeletons and raised units use the upgrade too. `tools/bonebreaker-crew.blend` contains the editable source. The tower and mages retain their earlier artwork.
 
+The hands now have wrist bones, metacarpals, segmented fingers, knuckles and opposing thumbs wrapped around the actual handles. Spears have grained shafts, socket bands and diamond-section heads; swords have fullers, honed edges, wrapped hilts, guards and connected pommels. Shields have solid oak backing and anchored rear grips. These parts follow the wrist through the walking animation; fingers use a fixed grasp rather than independent finger animation. `tools/hand_weapons.py` builds the shared details for ground skeletons and mounted crew.
+
+In the inspection scene, press **6** for the gripping hand, **7** for the sword, **8** for the shield grip, and **9** for the spearhead. These are actual model close-ups. The sword inspection adds a soft fill light to make its blade facets readable.
+
 ![Upgraded skeleton rendered in Godot](previews/armoured-skeleton.png)
+
+![Modelled skeletal hand gripping the spear](previews/skeletal-hand.png)
+
+![Sword and hilt rendered in Godot](previews/sword-detail.png)
 
 The inspection drive is a visual animation, not a physics drivetrain simulation. Recoil and flash are inspection effects; press B for the courtyard's projectile combat.
 

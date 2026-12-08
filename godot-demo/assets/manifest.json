@@ -15,9 +15,9 @@
     "materials": 9
   },
   "skeleton": {
-    "triangles": 11661,
-    "bytes": 6722536,
-    "materials": 9
+    "triangles": 27655,
+    "bytes": 7568044,
+    "materials": 12
   },
   "mage": {
     "triangles": 7876,
@@ -30,8 +30,8 @@
     "materials": 6
   },
   "tank/armoured-crew": {
-    "triangles": 46696,
-    "bytes": 8577152,
-    "materials": 9
+    "triangles": 111996,
+    "bytes": 11371452,
+    "materials": 13
   }
 }
