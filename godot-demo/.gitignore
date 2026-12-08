@@ -1,0 +1,7 @@
+.godot/
+qa/
+captures/
+*.avi
+*.wav
+__pycache__/
+*.pyc

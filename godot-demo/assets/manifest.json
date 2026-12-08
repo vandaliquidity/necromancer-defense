@@ -1,0 +1,32 @@
+{
+  "assault_tank": {
+    "triangles": 255382,
+    "bytes": 16215708,
+    "materials": 7
+  },
+  "siege_tower": {
+    "triangles": 298070,
+    "bytes": 17856336,
+    "materials": 7
+  },
+  "necromancer": {
+    "triangles": 62635,
+    "bytes": 5262832,
+    "materials": 9
+  },
+  "skeleton": {
+    "triangles": 7255,
+    "bytes": 2977820,
+    "materials": 6
+  },
+  "mage": {
+    "triangles": 7876,
+    "bytes": 3311040,
+    "materials": 7
+  },
+  "zombie": {
+    "triangles": 3868,
+    "bytes": 2665424,
+    "materials": 6
+  }
+}
