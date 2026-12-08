@@ -1,6 +1,7 @@
 param(
     [ValidateSet('Lite', 'Full')][string]$Quality = 'Lite',
     [switch]$Tour,
+    [switch]$Tank,
     [switch]$CheckOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -37,6 +38,7 @@ if ($LASTEXITCODE -ne 0 -or (Select-String -LiteralPath $importLog -Pattern 'SCR
 }
 $renderer = if ($Quality -eq 'Full') { 'forward_plus' } else { 'gl_compatibility' }
 $launchArgs = @('--path', $demoRoot, '--rendering-method', $renderer, '--resolution', '1280x720', '--position', '80,80')
+if ($Tank) { $launchArgs += 'res://tank-showcase.tscn' }
 if ($Tour) { $launchArgs += @('--', '--tour') }
 Write-Host "Opening $Quality demo. Esc closes it."
 & $godotPath @launchArgs

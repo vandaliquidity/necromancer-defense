@@ -44,6 +44,7 @@ var stone: StandardMaterial3D
 var metal: StandardMaterial3D
 var corpse_count := 0
 var benchmark_start := 0
+var sample_start := 0
 var hero_mesh: Node3D
 var qa_mode := false
 var cinematic_raised := false
@@ -305,6 +306,7 @@ func _build_army() -> void:
 	tower.position = Vector3(-4.3,0,-4.2)
 	tank = _model("assault_tank")
 	tank.position = Vector3(0.1,0,3.1)
+	preload("res://tank-visuals.gd").new(tank)
 	_solid_box(tower.position+Vector3(0,2.2,0),Vector3(4.0,4.4,3.7))
 	_solid_box(tank.position+Vector3(0,1.5,0),Vector3(5.0,3.0,3.5))
 	# Real crew models stand at the railings shown in the concept sheets.
@@ -470,9 +472,11 @@ func _process(delta: float) -> void:
 		status_label.text = ["","The last courtyard","Bonebreaker Assault Tank","Ossuary Siege Tower","The Necromancer","Hold the line"][selected_view]
 	var now = Time.get_ticks_usec()
 	var elapsed_wall = (now-benchmark_start)/1000000.0
-	if benchmark and elapsed_wall>5:frame_times.append((now-previous_frame)/1000.0)
+	if benchmark and elapsed_wall>5:
+		if sample_start==0:sample_start = now
+		else:frame_times.append((now-previous_frame)/1000.0)
 	previous_frame = now
-	if benchmark and elapsed_wall>20:
+	if benchmark and sample_start>0 and now-sample_start>15000000:
 		var total = 0.0
 		for ms in frame_times:total+=ms
 		var result = {"gpu":RenderingServer.get_video_adapter_name(),"renderer":RenderingServer.get_current_rendering_method(),"frames":frame_times.size(),"mean_frame_ms":total/max(1,frame_times.size()),"fps":1000.0/(total/max(1,frame_times.size())),"enemies":enemies.size()}
@@ -481,6 +485,8 @@ func _process(delta: float) -> void:
 		result["p95_frame_ms"] = sorted[int(sorted.size()*0.95)]
 		result["resolution"] = [get_viewport().get_visible_rect().size.x,get_viewport().get_visible_rect().size.y]
 		result["warmup_seconds"] = 5
+		result["sample_seconds"] = total/1000.0
+		result["worst_frame_ms"] = sorted.back()
 		FileAccess.open("res://qa/performance-"+RenderingServer.get_current_rendering_method()+".json",FileAccess.WRITE).store_string(JSON.stringify(result,"  "))
 		print("BENCHMARK ",JSON.stringify(result))
 		get_tree().quit()
@@ -515,7 +521,7 @@ func _simulate(dt: float) -> void:
 		_shoot(tower.position+Vector3(3.25,2.48,0),enemies[rng.randi_range(0,enemies.size()-1)].body.position+Vector3.UP,1)
 		tower_clock = 2.7
 	if tank_clock<=0 and not enemies.is_empty():
-		_shoot(tank.position+Vector3(3.05,2.86,0),enemies[rng.randi_range(0,enemies.size()-1)].body.position+Vector3.UP,2)
+		_shoot(tank.position+Vector3(2.7,1.98,0),enemies[rng.randi_range(0,enemies.size()-1)].body.position+Vector3.UP,2)
 		tank_clock = 3.3
 	# Crew fire from the actual upper/lower balconies.
 	if int(time*10)%39==0 and not enemies.is_empty() and bolts.size()<8:

@@ -1,0 +1,7 @@
+{
+  "source": "tools/build_tank.py",
+  "concept": "concept-art/siege-machines/bonebreaker-assault-tank-v1.png",
+  "objects": 350,
+  "source_polygons": 48262,
+  "instanced_triangles": 91254
+}

@@ -5,7 +5,7 @@ Animated troops are deliberately left unchanged so morph topology remains stable
 import bpy, math
 from pathlib import Path
 root = Path(__file__).resolve().parents[1] / 'assets'
-for name in ['assault_tank', 'siege_tower']:
+for name in ['siege_tower']:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     path = root / (name + '.glb')
     bpy.ops.import_scene.gltf(filepath=str(path))

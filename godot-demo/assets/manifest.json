@@ -1,8 +1,8 @@
 {
   "assault_tank": {
-    "triangles": 255382,
-    "bytes": 16215708,
-    "materials": 7
+    "triangles": 61342,
+    "bytes": 10248248,
+    "materials": 8
   },
   "siege_tower": {
     "triangles": 298070,

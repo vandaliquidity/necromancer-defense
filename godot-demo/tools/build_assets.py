@@ -203,10 +203,11 @@ def export_necromancer():
  return ex.save()
 
 def main():
- manifest={}
+ manifest=json.loads((OUT/'manifest.json').read_text()) if (OUT/'manifest.json').exists() else {}
  from concept_models import build
  concept_tower,concept_tank=build(globals())
- for name,builder in [('siege_tower',concept_tower),('assault_tank',concept_tank)]:manifest[name]=export_model(name,builder())
+ # The tank now has its own Blender authoring and PBR pipeline, build_tank.py.
+ for name,builder in [('siege_tower',concept_tower)]:manifest[name]=export_model(name,builder())
  for name in ['skeleton','mage','zombie']:manifest[name]=export_model(name,None,True)
  manifest['necromancer']=export_necromancer()
  (OUT/'manifest.json').write_text(json.dumps(manifest,indent=2))

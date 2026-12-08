@@ -27,7 +27,10 @@ for name in ['assault_tank','siege_tower','necromancer','skeleton','mage','zombi
             assert len(indices)%3==0 and indices.max()<len(verts)
             assert np.isfinite(verts).all()
             assert len(array(prim['attributes']['NORMAL']))==len(verts)
-            assert len(array(prim['attributes']['TEXCOORD_0']))==len(verts)
+            material=doc['materials'][prim['material']]
+            textured='baseColorTexture' in material.get('pbrMetallicRoughness',{})
+            if textured or 'TEXCOORD_0' in prim['attributes']:
+                assert len(array(prim['attributes']['TEXCOORD_0']))==len(verts)
             for target in prim.get('targets',[]):
                 assert len(array(target['POSITION']))==len(verts)
                 assert np.isfinite(array(target['POSITION'])).all()
