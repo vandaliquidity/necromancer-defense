@@ -5,7 +5,7 @@ import numpy as np
 
 root=Path(__file__).resolve().parents[1]
 manifest={}
-for name in ['assault_tank','siege_tower','necromancer','skeleton','mage','zombie']:
+for name in ['assault_tank','siege_tower','necromancer','skeleton','mage','zombie','tank/armoured-crew']:
     path=root/'assets'/(name+'.glb');data=path.read_bytes()
     magic,version,length=struct.unpack_from('<III',data)
     assert magic==0x46546C67 and version==2 and length==len(data),name
@@ -34,10 +34,13 @@ for name in ['assault_tank','siege_tower','necromancer','skeleton','mage','zombi
             for target in prim.get('targets',[]):
                 assert len(array(target['POSITION']))==len(verts)
                 assert np.isfinite(array(target['POSITION'])).all()
+            if 'WEIGHTS_0' in prim['attributes']:
+                weights=array(prim['attributes']['WEIGHTS_0'])
+                assert np.isfinite(weights).all() and np.allclose(weights.sum(axis=1),1,atol=.002)
             triangles+=len(indices)//3
     if name in ('skeleton','mage','zombie'):
         assert doc.get('animations'),name+' must animate'
     manifest[name]={'triangles':triangles,'bytes':len(data),'materials':len(doc['materials'])}
     print(name,triangles,'triangles',len(data),'bytes')
 (root/'assets/manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
-print('ASSET_CHECK_PASS: six self-contained GLBs, valid indices, normals, UVs and morph buffers')
+print('ASSET_CHECK_PASS: seven self-contained GLBs, valid indices, UVs, morphs and skin weights')

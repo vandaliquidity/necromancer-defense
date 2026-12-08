@@ -2,6 +2,7 @@ param(
     [ValidateSet('Lite', 'Full')][string]$Quality = 'Lite',
     [switch]$Tour,
     [switch]$Tank,
+    [switch]$Warrior,
     [switch]$CheckOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -38,7 +39,10 @@ if ($LASTEXITCODE -ne 0 -or (Select-String -LiteralPath $importLog -Pattern 'SCR
 }
 $renderer = if ($Quality -eq 'Full') { 'forward_plus' } else { 'gl_compatibility' }
 $launchArgs = @('--path', $demoRoot, '--rendering-method', $renderer, '--resolution', '1280x720', '--position', '80,80')
-if ($Tank) { $launchArgs += 'res://tank-showcase.tscn' }
-if ($Tour) { $launchArgs += @('--', '--tour') }
+if ($Tank -or $Warrior) { $launchArgs += 'res://tank-showcase.tscn' }
+$demoUserArgs = @()
+if ($Tour) { $demoUserArgs += '--tour' }
+if ($Warrior) { $demoUserArgs += '--warrior' }
+if ($demoUserArgs.Count -gt 0) { $launchArgs += '--'; $launchArgs += $demoUserArgs }
 Write-Host "Opening $Quality demo. Esc closes it."
 & $godotPath @launchArgs

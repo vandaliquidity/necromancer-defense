@@ -4,7 +4,7 @@ A small native 3D scene for assessing the look and hardware cost of a possible G
 
 ## Refined tank inspection
 
-**TANK-LITE.cmd** and **TANK-FULL.cmd** open the rebuilt tank in neutral inspection lighting. Drag to orbit, scroll to zoom, press **1–3** for inspection angles or **4** for the close orthographic art view, **Space** to stop/start the tracks, **M** to drive forward with tread marks, **F** for barrel recoil and muzzle lighting, **C** to hide/show the eight existing crew, **A** for a slow turntable, and **B** to load the battle courtyard. Esc closes it.
+**TANK-LITE.cmd** and **TANK-FULL.cmd** open the tank. **SKELETON-LITE.cmd** and **SKELETON-FULL.cmd** open the upgraded warrior directly. Drag to orbit, scroll to zoom, press **1–3** for vehicle angles, **4** for the close tank view, or **5** for the skeleton view. **Space** stops/starts animation, **M** drives the vehicle with tread marks, **F** shows recoil, **C** toggles crew, **A** turns the camera, and **B** loads the battle courtyard. Esc closes it.
 
 ![Actual native Godot render of the refined tank](previews/tank-refined.png)
 
@@ -12,7 +12,13 @@ The tank has been rebuilt in Blender with continuous curved ribs and horns, thic
 
 The repeated track geometry is batched by `tank-visuals.gd` in both scenes. See [PERFORMANCE.md](PERFORMANCE.md) for measured viewer and battle frame rates, renderer differences and validation. Full-quality screenshots and the 30 FPS movie are native captures; fixed-frame movie playback is not a live frame-rate measurement.
 
-The crews and tower are from the earlier prototype. The tank is closer to the concept sheet but still a game-art interpretation; the concept's character sculpting and all of its small ornamentation have not been reproduced. The inspection drive is a visual animation with a moving hull, rotating wheels, cycling treads and ground stamps; it is not a physics drivetrain simulation. The barrel recoil and flash are an inspection effect, not a projectile combat test. Press B for the courtyard's existing projectile combat.
+The latest art pass seats broad overlapping bone plates against the iron hull, replaces the long beak with a continuous voxel-sculpted beast skull, adds plated treads and fenders, and uses a darker faceted reactor, muzzle filaments and common death crests. Smoother ivory replaces the earlier stone-like surface. This remains a game-art interpretation rather than an exact reproduction of every painted detail.
+
+The skeletons themselves are upgraded: anatomical skulls and mandibles, paired ribs and lower-leg bones, fingers, heel/tarsal bones, layered pauldrons, purple mantles and waist cloth, convex shields and posed spears/swords. Four guard poses are used aboard the tank. The common `assets/skeleton.glb` uses the same design with a 17-joint rig and walking cycle, so ground skeletons and raised units use the upgrade too. `tools/bonebreaker-crew.blend` contains the editable source. The tower and mages retain their earlier artwork.
+
+![Upgraded skeleton rendered in Godot](previews/armoured-skeleton.png)
+
+The inspection drive is a visual animation, not a physics drivetrain simulation. Recoil and flash are inspection effects; press B for the courtyard's projectile combat.
 
 ## Open it
 
@@ -44,7 +50,7 @@ To change rendering backends, use the corresponding launcher; Q does not change 
 
 ## What to judge
 
-The models are actual meshes with depth, silhouette changes under camera rotation, real crew placement, shadows, PBR materials and animated troop morph targets. Cannon impacts in the courtyard produce native rigid-body corpses. These are whole-body physics objects, not articulated ragdolls. The courtyard's machines remain stationary while firing; track, wheel and drive animation are demonstrated in the tank inspection scene.
+The models are actual meshes with depth, silhouette changes under camera rotation, real crew placement, shadows, PBR materials and joint or morph animation. Cannon impacts in the courtyard produce native rigid-body corpses. These are whole-body physics objects, not articulated ragdolls. The courtyard's machines remain stationary while firing; track, wheel and drive animation are demonstrated in the tank inspection scene.
 
 The revised machine geometry follows the existing concept sheets under `../concept-art/siege-machines`: the tower's two open firing galleries, vertebral supports and large wheeled oak chassis; the tank's low sloped rib armour, inset cannon, caged rear furnace, fighting ledges and pointed beast-mask prow. Human skull ornaments use a licensed anatomical mesh; see [THIRD_PARTY.md](THIRD_PARTY.md).
 
@@ -52,7 +58,7 @@ This remains an art and rendering prototype. It does **not** reproduce the conce
 
 ## Validation and performance
 
-`tools/check_assets.py` validates the six shipped GLBs, embedded buffers, indices, normals, UVs and animation target sizes, and refreshes `assets/manifest.json` with the final shipped mesh counts.
+`tools/check_assets.py` validates the seven shipped GLBs, embedded buffers, indices, normals, UVs, animation target sizes and skin-weight sums, and refreshes `assets/manifest.json` with the final shipped mesh counts.
 
 Run `godot --headless --path . --quit-after 600 -- --qa` for the native movement, spell, rigid-body death, resurrection, paused-order and camera checks. A successful run prints `QA_PASS`. The normal engine is required for GPU rendering checks; headless checks do not assess graphical quality.
 
@@ -69,11 +75,12 @@ python tools/build_assets.py
 blender --background --python tools/finish_meshes.py
 python tools/tank_material_maps.py
 blender --background --python tools/build_tank.py
+blender --background --python tools/build_tank.py -- --crew-only
 python tools/check_assets.py
 godot --headless --editor --path . --import
 ```
 
-`tools/concept_models.py` retains the original machine blockouts; its tower builder is still used. `tools/build_assets.py` builds that tower, character morphs and their procedural textures, and deliberately preserves the refined tank. `tools/finish_meshes.py` finishes the tower. `tools/tank_material_maps.py` derives the tank's PBR data maps from its included generated albedo atlas; `tools/build_tank.py` builds and bakes the refined tank. The albedo was generated with the imagegen skill and is included, so rebuilding needs no image generation or API calls. Its normal map derives fine material grain from albedo; larger bone shapes are modelled in geometry. This is not a high-poly-to-low-poly normal bake.
+`tools/concept_models.py` retains the original machine blockouts; its tower builder is still used. `tools/build_assets.py` builds that tower, mage/zombie morphs and their procedural textures, and preserves the refined tank and skeleton. `tools/finish_meshes.py` finishes the tower. `tools/tank_material_maps.py` derives the tank's PBR data maps from its included generated albedo atlas; `tools/build_tank.py` builds and bakes the refined tank with `tank_art.py`; its `--crew-only` mode uses `tank_crew.py` to export the four crew poses and common animated skeleton. The albedo was generated with the imagegen skill and is included, so rebuilding needs no image generation or API calls. Its normal map derives fine material grain from albedo; larger bone shapes are modelled in geometry. This is not a high-poly-to-low-poly normal bake.
 
 `tools/necromancer-source.json` preserves the earlier authored cinematic character mesh so the build has no dependency on trailer folders outside the repository. `tools/prepare_skull.py` rebuilds the two skull LODs from the retained CC0 source if needed.
 

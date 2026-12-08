@@ -1,8 +1,8 @@
 {
   "assault_tank": {
-    "triangles": 61342,
-    "bytes": 10248248,
-    "materials": 8
+    "triangles": 126490,
+    "bytes": 11103836,
+    "materials": 14
   },
   "siege_tower": {
     "triangles": 298070,
@@ -15,9 +15,9 @@
     "materials": 9
   },
   "skeleton": {
-    "triangles": 7255,
-    "bytes": 2977820,
-    "materials": 6
+    "triangles": 11661,
+    "bytes": 6722536,
+    "materials": 9
   },
   "mage": {
     "triangles": 7876,
@@ -28,5 +28,10 @@
     "triangles": 3868,
     "bytes": 2665424,
     "materials": 6
+  },
+  "tank/armoured-crew": {
+    "triangles": 46696,
+    "bytes": 8577152,
+    "materials": 9
   }
 }

@@ -316,12 +316,12 @@ func _build_army() -> void:
 			mage.position = Vector3(0.65,height,z)
 			mage.scale = Vector3.ONE*0.94
 			_animate(mage,0.25)
+	var crew_index = 0
 	for x in [-1.75,-0.65,0.45,1.55]:
-		for z in [-1.95,1.95]:
-			var crew = _model("skeleton",tank)
-			crew.position = Vector3(x,1.58,z)
-			crew.scale = Vector3.ONE*0.92
-			_animate(crew,0.23)
+		for z in [-1,1]:
+			preload("res://tank-visuals.gd").make_crew(tank,x,z,crew_index)
+		crew_index += 1
+
 	hero = CharacterBody3D.new()
 	hero.collision_layer = 4
 	hero.collision_mask = 1
@@ -521,7 +521,7 @@ func _simulate(dt: float) -> void:
 		_shoot(tower.position+Vector3(3.25,2.48,0),enemies[rng.randi_range(0,enemies.size()-1)].body.position+Vector3.UP,1)
 		tower_clock = 2.7
 	if tank_clock<=0 and not enemies.is_empty():
-		_shoot(tank.position+Vector3(2.7,1.98,0),enemies[rng.randi_range(0,enemies.size()-1)].body.position+Vector3.UP,2)
+		_shoot(tank.position+Vector3(2.45,1.94,0),enemies[rng.randi_range(0,enemies.size()-1)].body.position+Vector3.UP,2)
 		tank_clock = 3.3
 	# Crew fire from the actual upper/lower balconies.
 	if int(time*10)%39==0 and not enemies.is_empty() and bolts.size()<8:

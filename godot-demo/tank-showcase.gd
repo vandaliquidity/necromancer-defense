@@ -32,6 +32,10 @@ var start_usec := 0
 var last_usec := 0
 var samples: Array = []
 var sample_start := 0
+var warrior: Node3D
+var warrior_mode := false
+var title_label: Label
+var subtitle_label: Label
 const PERIMETER := 8.0+TAU*0.48
 
 func _ready() -> void:
@@ -55,6 +59,7 @@ func _ready() -> void:
 	_build_crew()
 	_build_ui()
 	if args.has("--detail") or capture:_detail_view()
+	if args.has("--warrior"):_show_warrior()
 	if args.has("--rear"):azimuth = 2.5
 	if args.has("--front"):azimuth = 0.04
 	if args.has("--still"):call_deferred("_still")
@@ -131,7 +136,7 @@ func _build_stage() -> void:
 	camera.far = 250
 	add_child(camera)
 	flash = OmniLight3D.new()
-	flash.position = Vector3(2.7,1.98,0)
+	flash.position = Vector3(2.45,1.94,0)
 	flash.light_color = Color(0.60,0.28,1.0)
 	flash.omni_range = 5
 	flash.light_energy = 0
@@ -140,25 +145,24 @@ func _build_stage() -> void:
 func _build_crew() -> void:
 	crew = Node3D.new()
 	model.add_child(crew)
-	var skeleton = load("res://assets/skeleton.glb")
+	var index = 0
 	for x in [-1.75,-0.65,0.45,1.55]:
 		for side in [-1,1]:
-			var unit = skeleton.instantiate()
-			crew.add_child(unit)
-			unit.position = Vector3(x,1.465,side*1.90)
-			unit.scale = Vector3.ONE*0.85
-			unit.rotation.y = -0.10*side
+			preload("res://tank-visuals.gd").make_crew(crew,x,side,index)
+		index += 1
 
 func _build_ui() -> void:
 	var layer = CanvasLayer.new()
 	add_child(layer)
 	var title = Label.new()
+	title_label = title
 	title.position = Vector2(30,25)
 	title.text = "BONEBREAKER"
 	title.add_theme_font_size_override("font_size",27)
 	title.add_theme_color_override("font_color",Color(0.85,0.80,0.69))
 	layer.add_child(title)
 	var subtitle = Label.new()
+	subtitle_label = subtitle
 	subtitle.position = Vector2(32,62)
 	subtitle.text = "ASSAULT TANK  /  NATIVE GODOT ART REVIEW"
 	subtitle.add_theme_font_size_override("font_size",11)
@@ -170,7 +174,7 @@ func _build_ui() -> void:
 	layer.add_child(fps)
 	var controls = Label.new()
 	controls.position = Vector2(30,680)
-	controls.text = "DRAG orbit   WHEEL zoom   SPACE tracks   M drive   F fire   C crew   A turntable   1–4 views   B battle"
+	controls.text = "DRAG orbit   WHEEL zoom   SPACE animate   M drive   F fire   C crew   A turntable   1–5 views   B battle"
 	controls.add_theme_font_size_override("font_size",12)
 	controls.add_theme_color_override("font_color",Color(0.65,0.63,0.59))
 	layer.add_child(controls)
@@ -181,7 +185,7 @@ func _build_ui() -> void:
 func _process(delta: float) -> void:
 	var dt = min(delta,0.1)
 	elapsed += dt
-	if moving:
+	if moving and not warrior_mode:
 		travel += dt*0.75
 		_update_tracks()
 		for wheel in wheels:wheel.node.basis = Basis(Vector3.FORWARD,travel/0.49)*wheel.basis
@@ -190,17 +194,23 @@ func _process(delta: float) -> void:
 			model.position.x = ground_distance
 			model.position.y = sin(travel*9)*0.009
 			focus.x = ground_distance
-			flash.position.x = ground_distance+2.7
+			flash.position.x = ground_distance+2.45
 			if ground_distance-mark_distance>0.28:
 				_stamp_tracks()
 				mark_distance = ground_distance
 	if orbit:azimuth += dt*0.13
 	if capture:
-		azimuth = 0.45+elapsed*0.10
-		driving = elapsed>8
+		if elapsed<20:
+			azimuth = 0.45+elapsed*0.10
+			driving = elapsed>8
+		else:
+			if not warrior_mode:_show_warrior()
+			azimuth = 0.5+(elapsed-20)*0.15
 		if elapsed>8 and elapsed<8.1:_fire()
 		if elapsed>18 and elapsed<18.1:_fire()
 		if elapsed>=28:get_tree().quit()
+	if warrior_mode:
+		for player in warrior.find_children("*","AnimationPlayer",true,false):player.speed_scale = 1.0 if moving else 0.0
 	recoil = max(0,recoil-dt*2.5)
 	barrel.position = barrel_home+Vector3(-sin(recoil*PI)*0.18,0,0)
 	flash.light_energy = max(0,(recoil-.55)*6)
@@ -256,11 +266,44 @@ func _fire() -> void:
 	recoil = 1.0
 
 func _detail_view() -> void:
+	_restore_tank()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 6.1
 	azimuth = 0.8
 	elevation = 0.43
 	distance = 14
+
+func _restore_tank() -> void:
+	warrior_mode = false
+	model.visible = true
+	if warrior:warrior.hide()
+	focus = Vector3(ground_distance,1.65,0)
+	if title_label:title_label.text = "BONEBREAKER"
+	if subtitle_label:subtitle_label.text = "ASSAULT TANK / NATIVE GODOT ART REVIEW"
+
+func _show_warrior() -> void:
+	if not warrior:
+		warrior = load("res://assets/skeleton.glb").instantiate()
+		add_child(warrior)
+		warrior.position = Vector3(0,0,8)
+		for player in warrior.find_children("*","AnimationPlayer",true,false):
+			for name in player.get_animation_list():
+				if "Walk" in name:
+					player.get_animation(name).loop_mode = Animation.LOOP_LINEAR
+					player.play(name)
+	warrior.show()
+	warrior_mode = true
+	model.hide()
+	driving = false
+	moving = true
+	focus = Vector3(0,1.10,8)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 2.65
+	azimuth = 0.72
+	elevation = 0.10
+	distance = 5
+	title_label.text = "OSSUARY GUARD"
+	subtitle_label.text = "ARMOURED SKELETON / NATIVE GODOT ART REVIEW"
 
 func _stamp_tracks() -> void:
 	for side in [-1,1]:
@@ -294,15 +337,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_A:orbit = not orbit
 			KEY_F:_fire()
 			KEY_C:crew.visible = not crew.visible
-			KEY_1:camera.projection = Camera3D.PROJECTION_PERSPECTIVE;azimuth = 0.80;elevation = 0.43;distance = 11.8
-			KEY_2:camera.projection = Camera3D.PROJECTION_PERSPECTIVE;azimuth = 0.02;elevation = 0.22;distance = 11.8
-			KEY_3:camera.projection = Camera3D.PROJECTION_PERSPECTIVE;azimuth = 2.5;elevation = 0.50;distance = 11.8
+			KEY_1:_restore_tank();camera.projection = Camera3D.PROJECTION_PERSPECTIVE;azimuth = 0.80;elevation = 0.43;distance = 11.8
+			KEY_2:_restore_tank();camera.projection = Camera3D.PROJECTION_PERSPECTIVE;azimuth = 0.02;elevation = 0.22;distance = 11.8
+			KEY_3:_restore_tank();camera.projection = Camera3D.PROJECTION_PERSPECTIVE;azimuth = 2.5;elevation = 0.50;distance = 11.8
 			KEY_4:_detail_view()
+			KEY_5:_show_warrior()
 			KEY_B:get_tree().change_scene_to_file("res://main.tscn")
 
 func _still() -> void:
 	for i in range(24):await RenderingServer.frame_post_draw
-	var name = "detail" if OS.get_cmdline_user_args().has("--detail") else "rear" if OS.get_cmdline_user_args().has("--rear") else "front" if OS.get_cmdline_user_args().has("--front") else "hero"
+	var name = "warrior" if warrior_mode else "detail" if OS.get_cmdline_user_args().has("--detail") else "rear" if OS.get_cmdline_user_args().has("--rear") else "front" if OS.get_cmdline_user_args().has("--front") else "hero"
 	get_viewport().get_texture().get_image().save_png("res://qa/tank-"+name+".png")
 	print("TANK_STILL ",name)
 	get_tree().quit()
@@ -325,7 +369,22 @@ func _qa() -> void:
 	driving = true
 	_process(0.05)
 	assert(model.position.x>0 and crew.get_parent()==model,"Crew must travel with the hull")
-	print("TANK_QA_PASS complete_tracks twelve_wheels instanced_motion recoil drive mounted_crew")
+	_show_warrior()
+	var rigs = warrior.find_children("*","Skeleton3D",true,false)
+	assert(rigs.size()==1 and rigs[0].get_bone_count()>=17,"The skeleton must have a real articulation rig")
+	var thigh = -1
+	for i in range(rigs[0].get_bone_count()):
+		if str(rigs[0].get_bone_name(i)).begins_with("Thigh"):thigh = i;break
+	assert(thigh>=0)
+	var before_rotation = rigs[0].get_bone_pose_rotation(thigh)
+	var players = warrior.find_children("*","AnimationPlayer",true,false)
+	assert(not players.is_empty())
+	players[0].advance(0.31)
+	assert(before_rotation.angle_to(rigs[0].get_bone_pose_rotation(thigh))>0.01,"Walking must articulate the skeleton joints")
+	assert(not model.visible and warrior.visible)
+	_restore_tank()
+	assert(model.visible and not warrior.visible)
+	print("TANK_QA_PASS tracks wheels instancing recoil drive four_crew_poses skeleton_rig walking_joints")
 	get_tree().quit()
 
 func _gallery() -> void:

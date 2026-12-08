@@ -39,3 +39,13 @@ func sync() -> void:
 	for batch in batches:
 		for i in range(batch.sources.size()):
 			batch.multimesh.set_instance_transform(i,inverse*batch.sources[i].global_transform)
+
+static func make_crew(parent: Node3D,x: float,side: int,index: int) -> Node3D:
+	var unit = load("res://assets/tank/armoured-crew.glb").instantiate()
+	parent.add_child(unit)
+	var pose_index = (0 if side>0 else 1)+(2 if index%2==1 else 0)
+	var poses = unit.find_children("CrewPose*","Node3D",true,false)
+	assert(poses.size()==4,"Armoured crew must expose all four reference poses")
+	for pose in poses:pose.visible = str(pose.name)=="CrewPose"+str(pose_index)
+	unit.position = Vector3(x,1.465,side*1.90)
+	return unit

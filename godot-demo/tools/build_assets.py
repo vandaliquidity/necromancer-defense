@@ -208,7 +208,8 @@ def main():
  concept_tower,concept_tank=build(globals())
  # The tank now has its own Blender authoring and PBR pipeline, build_tank.py.
  for name,builder in [('siege_tower',concept_tower)]:manifest[name]=export_model(name,builder())
- for name in ['skeleton','mage','zombie']:manifest[name]=export_model(name,None,True)
+ # Armoured skeletons are now exported with their joint rig by tank_crew.py.
+ for name in ['mage','zombie']:manifest[name]=export_model(name,None,True)
  manifest['necromancer']=export_necromancer()
  (OUT/'manifest.json').write_text(json.dumps(manifest,indent=2))
  # Shared ground textures for the real-time terrain material.
