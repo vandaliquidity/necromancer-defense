@@ -32,10 +32,11 @@
   let st=stageOf(z,n),im=img(M.files[st]);
   if(!im){for(let k=st-1;k>=0&&!im;k--)im=api.IMG[M.files[k]];if(!im)for(let k=st+1;k<3&&!im;k++)im=api.IMG[M.files[k]];if(!im)return false;}
   const rs=r/M.r0*(n==='stalker2'?1.08:1),s=rs/M.P*(o&&o.sc!=null?o.sc:1),t=gtime();
+  const pose=n==='leviathan'&&window.__game?.levMotion?.pose(z);
   const di=dir32(face);let c0,c1=-1,a=0;
   if(fr>=5)c0=M.walk;else if(fr===4){c0=M.walk;a=0;}
-  else{const ph=((z.anim||0)/.08)/(M.stride*rs);const f=((ph*M.walk)%M.walk+M.walk)%M.walk;c0=Math.floor(f);c1=(c0+1)%M.walk;a=f-c0;}
-  const br=Math.sin(t*2.1+(z.ox||0))*.9*rs;   // breathing / idle sway keeps a standing boss alive
+  else{const ph=pose?pose.phase:((z.anim||0)/.08)/(M.stride*rs);const f=((ph*M.walk)%M.walk+M.walk)%M.walk;c0=Math.floor(f);c1=(c0+1)%M.walk;a=f-c0;}
+  const br=(pose?pose.heave:Math.sin(t*2.1+(z.ox||0))*.9)*rs;
   const dx=x-M.ax*s,dy=y+r*.35-M.ay*s-Math.max(0,br),w=M.w*s,h=M.h*s;
   const[sx0,sy0]=cell(M,di*M.nc+c0);ctx.drawImage(im,sx0,sy0,M.w,M.h,dx,dy,w,h);
   if(c1>=0&&a>.12){const ga=ctx.globalAlpha;ctx.globalAlpha=ga*Math.min(1,a*1.15);const[sx1,sy1]=cell(M,di*M.nc+c1);ctx.drawImage(im,sx1,sy1,M.w,M.h,dx,dy,w,h);ctx.globalAlpha=ga;}
@@ -44,9 +45,25 @@
   const P=M.pts&&M.pts.core;if(P&&!(G&&G.fxLow&&st===0)){const cf=Math.cos(face),sf=Math.sin(face);const px=x+(cf*P[0]-sf*P[1])*rs,py=y+r*.35+(sf*P[0]+cf*P[1]-C48*P[2])*rs-Math.max(0,br);
    const pu=.6+.4*Math.sin(t*(3+st*2)+(z.ox||0));const ga=ctx.globalAlpha;ctx.globalCompositeOperation='lighter';ctx.globalAlpha=ga*(.35+.3*st)*pu;drawGlow(px,py,(10+st*9)*rs*1.2,(GLC[M.el]||GLC.soul)+'.8)');ctx.globalCompositeOperation='source-over';ctx.globalAlpha=ga;
    if(st===2&&Math.random()<.12&&typeof part==='function')part(px+rand(-6,6),py,rand(-12,12),-rand(20,45),.7,(GLC[M.el]||GLC.soul)+'1)',2,true);}
-  api.draws++;return true;}
+  api.lastBoss=n;api.lastBossOwner=z.utype==='rboss'?'revived':'enemy';api.lastBossFile=M.files[st];api.lastBossPhase=pose?.phase;api.draws++;if(z.utype==='rboss')api.risenDraws=(api.risenDraws||0)+1;return true;}
  const _su=sprUnit;
- sprUnit=function(name,x,y,r,face,fr,o){if(CUR&&bakedOn()&&!(o&&o.tint)&&bossM(name)){try{if(drawBoss(name,CUR,x,y,r,face,fr,o))return true;}catch(e){console.warn(e);}}return _su.apply(this,arguments);};
+ sprUnit=function(name,x,y,r,face,fr,o){if(CUR&&bakedOn()&&(!(o&&o.tint)||CUR.utype==='rboss')&&bossM(name)){try{if(drawBoss(name,CUR,x,y,r,face,fr,o))return true;}catch(e){console.warn(e);}}return _su.apply(this,arguments);};
+ // Revived bosses use the same sculpted body, damage stages and walk cycle. Their
+ // existing soul aura/health bar carries ownership; a flat green legacy tint must not replace the model.
+ const _rb=drawRBoss;
+ drawRBoss=function(u,t){const previous=CUR;CUR=u;try{return _rb.apply(this,arguments);}finally{CUR=previous;}};
+ const _ut=uTop;
+ uTop=function(u){const M=u.utype==='rboss'&&bakedOn()&&bossM(u.srcType);if(M&&api.IMG[M.files[0]])return Math.max(u.r,M.top*(u.r/M.r0)*.92-u.r*.35);return _ut.apply(this,arguments);};
+ const _rl=updateRBList;
+ updateRBList=function(){
+  _rl.apply(this,arguments);if(!bakedOn())return;
+  const list=units.filter(u=>u.utype==='rboss'&&!u.dead);
+  list.forEach((u,i)=>{const M=bossM(u.srcType),c=rbEl.children[i]?.querySelector('canvas');if(!M||!c||c.dataset.bakedBoss===u.srcType)return;
+   // A tiny portrait must not force a large, offscreen boss atlas into memory.
+   const im=api.IMG[M.files[0]];if(!im)return;const g=c.getContext('2d'),[sx,sy]=cell(M,24*M.nc),s=Math.min((c.width-4)/M.w,(c.height-4)/M.h);
+   g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);g.drawImage(im,sx,sy,M.w,M.h,(c.width-M.w*s)/2,(c.height-M.h*s)/2,M.w*s,M.h*s);c.dataset.bakedBoss=u.srcType;
+  });
+ };
  const _dz=drawZombie;
  drawZombie=function(z,t){
   if(z.siegeStructure&&(z.siegeStructure==='wall'||z.siegeStructure==='gate'||z.siegeStructure==='palisade')&&bakedOn()&&B.wall){try{if(drawStructure(z))return;}catch(e){console.warn(e);}}

@@ -27,9 +27,9 @@
  window.__bossPush=api;
  // strength = type multiplier x size; Leviathan > Rot King > Abomination push hardest
  const TYPE_MULT={leviathan:1.6,rotKing:1.4,abomination:1.55,gravelord:1.0,plagueMother:1.0,stalker:.9,bruteMini:.9,alphaHound:.55};
- const strengthOf=b=>(TYPE_MULT[b.type]||.85)*Math.min(1.5,Math.max(.55,b.r/32));
+ const strengthOf=b=>(TYPE_MULT[b.type||b.srcType]||.85)*Math.min(1.5,Math.max(.55,b.r/32));
  api.strengthOf=strengthOf;
- const isBoss=z=>z.alive&&z.boss&&!z.siegeStructure&&!z.siegeWagon&&!z.hidden&&!(z.rise>0)&&z.type!=='pit';
+ const isBoss=z=>(z.alive&&z.boss&&!z.siegeStructure&&!z.siegeWagon&&!z.hidden&&z.type!=='pit'||!z.dead&&z.utype==='rboss'&&z.srcType==='leviathan')&&!(z.rise>0);
  // who can be shoved: ordinary horde units and the player's minions / hero. Other bosses, elites, structures, siege
  // machines, revived bosses, passengers and units up on a wall walkway are left alone.
  function pushable(e){
@@ -51,7 +51,9 @@
  let frameDust=0;
  function shove(b,dir,speed,dt,e){
   const R=b.r,S=strengthOf(b);
-  const dx=e.x-b._pcx,dy=e.y-b._pcy,d=Math.hypot(dx,dy),rr=R*1.05+e.r+cfg.margin;
+  let cx=b._pcx,cy=b._pcy;const whale=(b.type||b.srcType)==='leviathan';
+  if(whale){const a=b._levMotion?.heading??b.face,ax=Math.cos(a),ay=Math.sin(a),along=Math.max(-R*1.7,Math.min(R*2.2,(e.x-b.x)*ax+(e.y-b.y)*ay));cx=b.x+ax*along;cy=b.y+ay*along;}
+  const dx=e.x-cx,dy=e.y-cy,d=Math.hypot(dx,dy),rr=R*(whale?.8:1.05)+e.r+cfg.margin;
   if(d>=rr||!pushable(e))return;
   {const t0=tileAt(e.x,e.y);if(t0<0||bAt[t0])return;}                              // inside a building tile / ramp / off map
   let nx,ny;if(d>.5){nx=dx/d;ny=dy/d;}else{nx=-dir.y;ny=dir.x;}
@@ -59,7 +61,7 @@
   const depth=1-d/rr;
   const mu=e.r*e.r,q=R*R/(R*R+mu);             // mass ratio: heavier boss / lighter victim -> bigger share of the impulse
   const light=Math.min(1.7,Math.max(.45,Math.pow(10/e.r,1.6)));  // light units fly farther than heavy ones
-  const sf=.55+.45*Math.min(1,speed/Math.max(20,b.spd||30));
+  const sf=.55+.45*Math.min(1,speed/Math.max(20,b.spd||b.speed||30));
   const vt=Math.min(cfg.vcap,cfg.base*S*q*light*(.3+.7*depth)*sf);
   e.pvx=e.pvx||0;e.pvy=e.pvy||0;
   const cur=e.pvx*px+e.pvy*py;
@@ -76,7 +78,8 @@
   frameDust=0;
   // 1) bosses that are actually moving shove whatever is in their footprint
   let moving=0;
-  for(let i=0;i<zombies.length;i++){const b=zombies[i];if(!isBoss(b))continue;
+  for(let side=0;side<2;side++){const list=side?units:zombies;
+  for(let i=0;i<list.length;i++){const b=list[i];if(!isBoss(b))continue;
    const px=b._bpx,py=b._bpy;b._bpx=b.x;b._bpy=b.y;if(px===undefined||dt<=0)continue;
    const ddx=b.x-px,ddy=b.y-py,dd=Math.hypot(ddx,ddy);if(dd>70)continue;                 // spawn / teleport: ignore
    const sp=dd/dt;b._bv=(b._bv||0)*.6+sp*.4;                                           // smoothed speed
@@ -85,9 +88,9 @@
    let dl=Math.hypot(b._bdx||0,b._bdy||0);if(dl<.05)continue;const dir={x:b._bdx/dl,y:b._bdy/dl};
    moving++;
    const lead=Math.min(b.r*.5,b._bv*.3);b._pcx=b.x+dir.x*lead;b._pcy=b.y+dir.y*lead;
-   const reach=b.r*1.05+lead+cfg.margin+22;
+   const reach=(b.type||b.srcType)==='leviathan'?b.r*3.1+cfg.margin+22:b.r*1.05+lead+cfg.margin+22;
    hashQuery(zh,b._pcx,b._pcy,reach,e=>{if(e!==b&&e.alive)shove(b,dir,b._bv,dt,e);});
-   hashQuery(uh,b._pcx,b._pcy,reach,e=>{if(!e.dead)shove(b,dir,b._bv,dt,e);});}
+   if(b.kind!=='u')hashQuery(uh,b._pcx,b._pcy,reach,e=>{if(!e.dead)shove(b,dir,b._bv,dt,e);});}}
   api.bossesMoving=moving;
   // 2) integrate sliding units: small sub-steps, clamped per axis against buildings and the map edge
   const fr=Math.exp(-dt*cfg.friction);let n=0;

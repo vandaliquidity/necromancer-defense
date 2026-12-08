@@ -2,7 +2,7 @@
 // sliding, short stagger), never damage anyone, never push anyone into walls or off the map, and leave other bosses alone.
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
-const URL='http://127.0.0.1:8768/';
+const URL=(process.env.GAME_URL||'http://127.0.0.1:8768')+'/';
 (async()=>{
   const browser=await chromium.launch({headless:true,...(process.env.PLAYTEST_CHROMIUM?{executablePath:process.env.PLAYTEST_CHROMIUM}:{})});
   const pass=m=>console.log('PASS',m);
