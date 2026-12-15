@@ -83,14 +83,16 @@ def tile_soil(n=1024, seed=1):
     h = .5 * pn(n, 2.4, seed) + .3 * pn(n, 1.5, seed + 1) + .2 * pn(n, .5, seed + 2)
     dry = pn(n, 2.6, seed + 3)
     d1, d2, _ = voronoi(n, 6, seed + 4)
-    crack = sstep(.05, .0, d2 - d1) * sstep(.55, .75, dry) * .8
+    crack = sstep(.05, .0, d2 - d1) * sstep(.32, .58, dry) * .9
+    d1c, d2c, _ = voronoi(n, 15, seed + 14, .9); crack = np.maximum(crack, sstep(.025, .0, d2c - d1c) * sstep(.45, .7, dry) * .6)   # fine crazing
     peb = pn(n, .1, seed + 5); pebm = sstep(.93, .97, peb)
     pebh = np.roll(np.roll(pebm, 1, 0), 1, 1) * 0 + pebm
     for _ in range(2): pebh = (pebh + np.roll(pebh, 1, 0) + np.roll(pebh, 1, 1) + np.roll(pebh, -1, 0) + np.roll(pebh, -1, 1)) / 5
     hh = h * 1.0 + pebh * 2.2 - crack * .35
-    a = mixc(np.tile(hexc('#2b221b'), (n, n, 1)), np.tile(hexc('#5a4a3a'), (n, n, 1)), np.clip(h * 1.1 + .15 * (dry - .5), 0, 1))
-    a = mixc(a, np.tile(hexc('#6c6256'), (n, n, 1)), pebm * .8)
-    a = a * (1 - crack[..., None] * .65)
+    a = mixc(np.tile(hexc('#211f1d'), (n, n, 1)), np.tile(hexc('#4d4842'), (n, n, 1)), np.clip(h * 1.1 + .15 * (dry - .5), 0, 1))
+    a = mixc(a, np.tile(hexc('#6e6a64'), (n, n, 1)), pebm * .8)
+    a = a * (1 - crack[..., None] * .75)
+    grave = sstep(.6, .8, pn(n, 2.2, seed + 12)); a = mixc(a, a * np.array([.72, .74, .7]), grave * .6)            # darker grave-soil blotches
     patch = sstep(.55, .75, pn(n, 2.8, seed + 9))                       # lighter, drier dust
     a = mixc(a, a * 1.25 + .02, patch * .55)
     c = lit(a, hh, k=2.4, ao=.7)
@@ -109,10 +111,11 @@ def tile_grass(n=1024, seed=11):
     fine = pn(n, .2, seed + 2)
     blades = .55 * blades + .1 * fine + .35 * pn(n, 1.6, seed + 6)
     bare = sstep(.58, .74, pn(n, 2.6, seed + 3))                         # bare earth showing through
-    straw = hexc('#58502f'); olive = hexc('#38441f'); dead = hexc('#2a281c')
+    straw = hexc('#5d5e50'); olive = hexc('#343b2b'); dead = hexc('#22241e')
     a = mixc(np.tile(dead, (n, n, 1)), np.tile(olive, (n, n, 1)), np.clip(blades * 1.05 - .02, 0, 1))
     a = mixc(a, np.tile(straw, (n, n, 1)), sstep(.55, .85, blades * .5 + base * .5))
-    a = mixc(a, np.tile(hexc('#3a2e22'), (n, n, 1)), bare * .85)
+    a = mixc(a, np.tile(hexc('#2e2b27'), (n, n, 1)), bare * .85)
+    a = mixc(a, np.tile(hexc('#a3adb6'), (n, n, 1)), sstep(.72, .95, blades) * .45 * sstep(.3, .7, pn(n, 2.0, seed + 8)))   # rime on the blade tips
     h = blades * .8 + base * .4 - bare * .4
     c = lit(a, h, k=1.7, ao=.8, amb=.62, dif=.8)
     return finish(c, 1.18)
@@ -143,9 +146,9 @@ def tile_frost(n=512, seed=31):
     bevel = sstep(0.0, .22, edge)
     d1b, d2b, _ = voronoi(n, 17, seed + 7, .9); fine = sstep(.03, .0, d2b - d1b) * .35
     h = bevel * .7 + .15 * pn(n, 2.0, seed + 4) - crack * .5
-    frost = sstep(.55, .78, pn(n, 1.6, seed + 5) + .25 * crack + .2 * (1 - bevel)) * .85
+    frost = sstep(.42, .7, pn(n, 1.6, seed + 5) + .25 * crack + .2 * (1 - bevel))
     a = a * (1 - crack[..., None] * .8) * (1 - fine[..., None])
-    a = mixc(a, np.tile(hexc('#aab9cc'), (n, n, 1)), frost * (.45 + .4 * pn(n, .3, seed + 6)))
+    a = mixc(a, np.tile(hexc('#c6d0dc'), (n, n, 1)), frost * (.55 + .4 * pn(n, .3, seed + 6)))
     c = lit(a, h, k=2.0, ao=.6, amb=.6, dif=.85, tint=(.9, .96, 1.06))
     return finish(c, 1.15)
 
@@ -153,10 +156,13 @@ def tile_frost(n=512, seed=31):
 def tile_lane(n=512, seed=41):
     h = .5 * pn(n, 2.0, seed) + .35 * pn(n, 1.0, seed + 1) + .15 * pn(n, .3, seed + 2)
     peb = sstep(.935, .975, pn(n, .1, seed + 3))
-    a = mixc(np.tile(hexc('#33291f'), (n, n, 1)), np.tile(hexc('#665846'), (n, n, 1)), np.clip(h * 1.2 - .05, 0, 1))
-    a = mixc(a, np.tile(hexc('#9a8d78'), (n, n, 1)), peb * .75)
+    a = mixc(np.tile(hexc('#2b2621'), (n, n, 1)), np.tile(hexc('#5d544a'), (n, n, 1)), np.clip(h * 1.2 - .05, 0, 1))
+    a = mixc(a, np.tile(hexc('#8e8a83'), (n, n, 1)), peb * .75)
+    pud = sstep(.36, .3, h)                                                # rain-filled hollows
+    a = mixc(a, np.tile(hexc('#1a1b1f'), (n, n, 1)) + .3 * np.tile(hexc('#3a4658'), (n, n, 1)) * pn(n, 1.8, seed + 6)[..., None], pud * .85)
     hh = h * .6 + peb * 1.2
-    c = lit(a, hh, k=1.6, ao=.5, amb=.6, dif=.85)
+    hh = hh * (1 - pud) + .3 * pud
+    c = lit(a, hh, k=1.6, ao=.6, amb=.6, dif=.85)
     return finish(c, 1.1)
 
 
@@ -167,19 +173,58 @@ def tile_flag(n=512, seed=51):
     edge = d2 - d1
     mortar = sstep(.07, .02, edge)
     bevel = sstep(.02, .2, edge)
-    a = mixc(np.tile(hexc('#34322f'), (n, n, 1)), np.tile(hexc('#69655f'), (n, n, 1)), np.clip(.15 + .65 * t + .3 * (pn(n, 1.6, seed + 3) - .5), 0, 1))
+    a = mixc(np.tile(hexc('#2f2f2e'), (n, n, 1)), np.tile(hexc('#62615d'), (n, n, 1)), np.clip(.15 + .65 * t + .3 * (pn(n, 1.6, seed + 3) - .5), 0, 1))
     warm = sstep(.5, .8, pn(n, 2.4, seed + 4)); a = mixc(a, a * np.array([1.15, 1.0, .85]), warm * .7)
     d1b, d2b, _ = voronoi(n, 19, seed + 9, .9); crk = sstep(.025, .0, d2b - d1b) * sstep(.5, .7, pn(n, 1.8, seed + 8))
     a = a * (1 - crk[..., None] * .7)
     a = mixc(a, np.tile(hexc('#14110f'), (n, n, 1)), mortar)
     moss = sstep(.55, .8, pn(n, 1.5, seed + 5) + .4 * mortar) * sstep(.0, .6, 1 - bevel + mortar)
-    a = mixc(a, np.tile(hexc('#3b4d27'), (n, n, 1)), moss * .45)
+    a = mixc(a, np.tile(hexc('#36422b'), (n, n, 1)), moss * .45)
     h = bevel * .8 + .1 * pn(n, 1.4, seed + 6) - crk * .3 - mortar * .3
     c = lit(a, h, k=2.2, ao=.7, amb=.52, dif=.95)
     return finish(c, 1.15)
 
 
-TILES = {'soil': tile_soil, 'grass': tile_grass, 'mud': tile_mud, 'frost': tile_frost, 'lane': tile_lane, 'flag': tile_flag}
+def tile_snow(n=512, seed=61):
+    """wind-packed snow: soft drifts and wind ripples, a few dark stones poking through (Act II)."""
+    h = .6 * pn(n, 3.0, seed) + .3 * pn(n, 2.4, seed + 1) + .04 * pn(n, 1.4, seed + 7)
+    hs = n // 8; st = pn(hs, 2.2, seed + 2, shape=(hs, n)); rows = np.arange(n) / 8.0
+    i0 = np.floor(rows).astype(int) % hs; i1 = (i0 + 1) % hs; f = (rows - np.floor(rows))[:, None]
+    rip = st[i0] * (1 - f) + st[i1] * f                                   # soft wind ripples
+    rock = sstep(.9, .93, pn(n, 2.6, seed + 4))
+    hh = h + .08 * rip + rock * .35
+    a = mixc(np.tile(hexc('#9aa4b0'), (n, n, 1)), np.tile(hexc('#dde3ea'), (n, n, 1)), np.clip(.2 + h * .9, 0, 1))
+    a = mixc(a, np.tile(hexc('#3b3b3d'), (n, n, 1)), rock * .85)
+    a = a * .86
+    c = lit(a, hh, k=.9, ao=.45, amb=.66, dif=.7, tint=(.93, .97, 1.04))
+    return finish(c, 1.05)
+
+
+def tile_slush(n=512, seed=71):
+    """trampled snow churned into frozen mud: brown meltwater, ruts and grey slush (Act II)."""
+    h = .6 * pn(n, 2.8, seed) + .35 * pn(n, 2.0, seed + 1) + .05 * pn(n, 1.2, seed + 8)
+    m = sstep(.5, .66, h + .25 * (pn(n, 2.2, seed + 2) - .5))              # how much snow is left
+    a = mixc(np.tile(hexc('#211a15'), (n, n, 1)), np.tile(hexc('#44382d'), (n, n, 1)), np.clip(pn(n, 2.4, seed + 3), 0, 1))
+    a = mixc(a, np.tile(hexc('#9aa1a9'), (n, n, 1)), m * .85)
+    pud = sstep(.33, .27, h); a = mixc(a, np.tile(hexc('#262a2f'), (n, n, 1)) + .25 * np.tile(hexc('#3a4658'), (n, n, 1)) * pn(n, 2.0, seed + 9)[..., None], pud * .85)
+    hh = h * .8 + m * .25 - pud * .2
+    c = lit(a, hh, k=1.2, ao=.5, amb=.58, dif=.8, tint=(.95, .97, 1.02))
+    return finish(c, 1.1)
+
+
+def tile_ash(n=512, seed=81):
+    """burnt ground: grey ash drifts over charred soil and blackened splinters, no glow (Act II)."""
+    h = .55 * pn(n, 2.8, seed) + .35 * pn(n, 2.0, seed + 1) + .1 * pn(n, 1.2, seed + 2)
+    ash = sstep(.45, .65, h)
+    a = mixc(np.tile(hexc('#161414'), (n, n, 1)), np.tile(hexc('#2c2724'), (n, n, 1)), np.clip(pn(n, 2.4, seed + 3), 0, 1))
+    a = mixc(a, np.tile(hexc('#6a6763'), (n, n, 1)), ash * .8)
+    d1, d2, _ = voronoi(n, 9, seed + 5, .9); spl = sstep(.025, .0, d2 - d1) * sstep(.55, .75, pn(n, 2.4, seed + 6))
+    a = a * (1 - spl[..., None] * .75)
+    c = lit(a, h * .8 + ash * .2 - spl * .2, k=1.2, ao=.6, amb=.6, dif=.8)
+    return finish(c, 1.08)
+
+
+TILES = {'snow': tile_snow, 'slush': tile_slush, 'ash': tile_ash, 'soil': tile_soil, 'grass': tile_grass, 'mud': tile_mud, 'frost': tile_frost, 'lane': tile_lane, 'flag': tile_flag}
 
 
 def tile_job(name):

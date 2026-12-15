@@ -5,10 +5,10 @@
 (function(){
  const B=window.BAKED,GM=B&&B.ground;if(!GM||typeof renderTerrain!=='function'||typeof terr==='undefined')return;
  const bk=window.__baked;if(!bk)return;
- const V='?v='+(B.version||1)+(typeof V5_VERSION!=='undefined'?V5_VERSION:'');
+ const V='?v='+(B.version||1)+'g2'+(typeof V5_VERSION!=='undefined'?V5_VERSION:'');
  const TI={};let PA=null,ready=false,want=0,got=0,loadStarted=false;
  function loadAll(){if(loadStarted)return;loadStarted=true;const f=(k,file)=>{want++;const im=new Image();im.decoding='async';im.onload=()=>{TI[k]=im;if(++got===want){ready=true;rerender();}};im.onerror=()=>{console.warn('ground art missing',file);};im.src='assets/baked/'+file+V;};
-  for(const n in GM.tiles)f(n,'ground_'+n+'.webp');f('props','ground_props.webp');}
+  for(const n in GM.tiles)if(!/^(snow|slush|ash)$/.test(n))f(n,'ground_'+n+'.webp');f('props','ground_props.webp');}
  if(bk.on)loadAll();
  const _tg=bk.toggle;bk.toggle=function(v){const r=_tg.apply(this,arguments);if(r)loadAll();rerender();return r;};
  function rerender(){try{if(typeof G!=='undefined'&&G.mseed!=null&&G.act!==2&&(G.mode==='play'||G.mode==='paused'||G.mode==='placeBase')){withSeed(G.mseed,()=>{renderTerrain();});}}catch(e){console.warn('ground re-render',e);}}
@@ -19,7 +19,7 @@
  let MK={},stageKey=null,GRS=null,MW8=0,MH8=0;
  // ---------- low-frequency material masks (1 px = 8 world px, bilinear-upscaled when composited) ----------
  function makeMasks(seed){const mw=Math.ceil(WPX/8),mh=Math.ceil(HPX/8);MW8=mw;MH8=mh;const out={};
-  const defs={grass:{s:101,sc:430,lo:.54,hi:.59,sc2:60,amp:.2},mud:{s:201,sc:360,lo:.405,hi:.35,sc2:50,amp:.22,inv:1},frost:{s:301,sc:520,lo:.625,hi:.68,sc2:70,amp:.18}};
+  const defs={grass:{s:101,sc:430,lo:.565,hi:.615,sc2:60,amp:.2},mud:{s:201,sc:360,lo:.405,hi:.35,sc2:50,amp:.22,inv:1},frost:{s:301,sc:520,lo:.565,hi:.625,sc2:70,amp:.18}};
   const arr={};for(const k in defs)arr[k]=new Float32Array(mw*mh);
   for(let y=0;y<mh;y++)for(let x=0;x<mw;x++){const wx=x*8,wy=y*8,i=y*mw+x;
    for(const k in defs){const d=defs[k];const v=fbm(wx/d.sc,wy/d.sc,seed+d.s)+(fbm(wx/d.sc2,wy/d.sc2,seed+d.s+5)-.5)*d.amp;arr[k][i]=d.inv?sm(d.lo,d.hi,v):sm(d.lo,d.hi,v);}
@@ -50,9 +50,9 @@
   layer(TI.frost,masks.frost,8,R()*512|0,R()*512|0,.82,1);
   // large soft value variation: shadowed hollows and lighter ridges
   tg.globalCompositeOperation='multiply';
-  for(let i=0;i<WPX*HPX/70000;i++){const x=R()*WPX,y=R()*HPX,r=90+R()*260,gr=tg.createRadialGradient(x,y,0,x,y,r);gr.addColorStop(0,'rgba(34,26,30,.62)');gr.addColorStop(1,'rgba(34,26,30,0)');tg.fillStyle=gr;tg.fillRect(x-r,y-r,r*2,r*2);}
+  for(let i=0;i<WPX*HPX/110000;i++){const x=R()*WPX,y=R()*HPX,r=90+R()*260,gr=tg.createRadialGradient(x,y,0,x,y,r);gr.addColorStop(0,'rgba(30,30,38,.42)');gr.addColorStop(1,'rgba(30,30,38,0)');tg.fillStyle=gr;tg.fillRect(x-r,y-r,r*2,r*2);}
   tg.globalCompositeOperation='screen';
-  for(let i=0;i<WPX*HPX/160000;i++){const x=R()*WPX,y=R()*HPX,r=160+R()*380,gr=tg.createRadialGradient(x,y,0,x,y,r);const cool=R()<.7;gr.addColorStop(0,cool?'rgba(62,84,130,.17)':'rgba(120,88,52,.12)');gr.addColorStop(1,'rgba(0,0,0,0)');tg.fillStyle=gr;tg.fillRect(x-r,y-r,r*2,r*2);}
+  for(let i=0;i<WPX*HPX/160000;i++){const x=R()*WPX,y=R()*HPX,r=160+R()*380,gr=tg.createRadialGradient(x,y,0,x,y,r);const cool=R()<.7;gr.addColorStop(0,cool?'rgba(70,92,140,.22)':'rgba(110,84,56,.10)');gr.addColorStop(1,'rgba(0,0,0,0)');tg.fillStyle=gr;tg.fillRect(x-r,y-r,r*2,r*2);}
   tg.globalCompositeOperation='source-over';
   // graves: dark settled soil + baked headstones
   if(typeof graves!=='undefined'){for(const g of graves){const gr=tg.createRadialGradient(g.x,g.y,0,g.x,g.y,90);gr.addColorStop(0,'rgba(18,24,14,.55)');gr.addColorStop(1,'rgba(18,24,14,0)');tg.fillStyle=gr;tg.fillRect(g.x-90,g.y-90,180,180);
