@@ -33,9 +33,9 @@ function paint(g,z,x,y,r,face,sc,t,heave,low){
  horn([127,0,42],[126,0,56],[119,0,80],7)
  for(const d of [-1,1]){
    const center=pt(129,13*d,40)
-   if(!low){g.shadowColor=col;g.shadowBlur=10}
+   // No shadowBlur: it is a software-raster hotspot. A soft translucent disc gives the same ember/mint bloom for a fraction of the cost.
+   if(!low){g.globalAlpha*=.3;g.fillStyle=col;g.beginPath();g.arc(...center,10,0,Math.PI*2);g.fill();g.globalAlpha/=.3}
    g.fillStyle=col;g.beginPath();g.arc(...center,5,0,Math.PI*2);g.fill()
-   g.shadowBlur=0
  }
  if(!ally)return
  // Restrict accents to the rigid trunk, well clear of the moving tail.
@@ -77,11 +77,10 @@ globalThis.Soulmark.hero=function(g,h,t,low){
  for(let i=0;i<3;i++){
   const a=(low?0:t*1.5)+i*Math.PI*2/3
   const x=Math.cos(a)*rad,y=Math.sin(a)*rad*.56
-  if(!low){g.shadowBlur=7;g.shadowColor='#b853ff'}
+  if(!low){g.fillStyle='rgba(184,83,255,.3)';g.beginPath();g.arc(x,y,level>=5?8:6.5,0,7);g.fill()}
   g.fillStyle='#9439ea';g.beginPath();g.arc(x,y,level>=5?4.6:3.5,0,7);g.fill()
   g.fillStyle='#fff2ff';g.beginPath();g.arc(x,y,level>=5?2.6:1.8,0,7);g.fill()
  }
- g.shadowBlur=0
  for(const d of [-1,1]){
   g.save();g.scale(d,1);g.translate(rad+4,1)
   g.fillStyle=level>=10?'#ffe09c':'#c599ff'
