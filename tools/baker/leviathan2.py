@@ -52,10 +52,13 @@ MINT = col('#3fd69e', 1)[0]
 
 
 def m_lsteel_r(ctx):
-    a, _, _ = _gun(ctx, '#0c100f', '#1e2624', 521)
-    x = ctx['P'][:, 0]
-    k = .13 * np.clip((10 - x) / 120, 0, 1) ** 1.5                  # the tail takes on the spectral glow toward the fan
-    return a, MINT[None] * k[:, None], None
+    """v5: dark steel scales stay dark on the risen tail; the spectral light only seeps through in uneven patches between scales
+    (the glow itself lives in the spine column, the fins and the baked smoke), so the tail is no longer an even mint wash."""
+    a, _, _ = _gun(ctx, '#0b0e0e', '#1d2524', 521)
+    P = ctx['P']; x = P[:, 0]
+    k = np.clip((10 - x) / 120, 0, 1) ** 1.5
+    patch = np.clip((fbm(P * .09, 2, 523) - .5) * 3.2, 0, 1) ** 2
+    return a, MINT[None] * (k * (.03 + .2 * patch))[:, None], None
 
 
 def m_lfin_r(ctx):
@@ -65,8 +68,18 @@ def m_lfin_r(ctx):
 
 
 def m_lfluke_r(ctx):
-    n = len(ctx['P']); P = ctx['P']; g = np.clip((-P[:, 0] - 112) / 42, 0, 1)
-    return mix(col('#10201c', n), col('#2a5c4d', n), g), MINT[None] * (.12 + .55 * g ** 1.5)[:, None], None
+    """v5 fan membrane: dark at the root, streaky spectral light building toward the torn tips."""
+    n = len(ctx['P']); P = ctx['P']; g = np.clip((-P[:, 0] - 112) / 52, 0, 1)
+    streak = fbm(P * np.array([.05, .3, .15]), 2, 541)
+    return mix(col('#0a1412', n), col('#1f4a3e', n), g), MINT[None] * ((.02 + .95 * g ** 2.2) * (.45 + 1.1 * streak))[:, None], None
+
+
+def m_lmem_r(ctx):
+    """v5 wing membrane: thin dark teal skin, veined light rising toward the ragged outer edge."""
+    n = len(ctx['P']); P = ctx['P']; g = np.clip((np.abs(P[:, 1]) - 26) / 62, 0, 1)
+    vein = fbm(P * np.array([.25, .05, .25]), 2, 551)
+    a = mix(col('#0a1110', n), col('#1d4339', n), np.clip(g * 1.1 + .2 * (vein - .5), 0, 1))
+    return a, MINT[None] * ((.015 + .75 * g ** 2.4) * (.45 + 1.1 * vein))[:, None], None
 
 
 def m_lrib_r(ctx):
@@ -75,7 +88,7 @@ def m_lrib_r(ctx):
     return mix(a, col('#6f8f7c', len(a)), .35 * bleed), MINT[None] * (.5 * bleed)[:, None], c
 
 
-for k, f in {'lsteel_r': m_lsteel_r, 'lfin_r': m_lfin_r, 'lfluke_r': m_lfluke_r, 'lrib_r': m_lrib_r,
+for k, f in {'lsteel_r': m_lsteel_r, 'lfin_r': m_lfin_r, 'lfluke_r': m_lfluke_r, 'lmem_r': m_lmem_r, 'lrib_r': m_lrib_r,
              'lmint': m_emit('#3fe0a4', 1.8, base='#0c1210'), 'lspine': m_emit('#33c48c', 1.9, base='#0c1210'),
              'lcore': m_emit('#b4ffe2', 1.45, base='#0c1210'), 'leye_r': m_emit('#5cffc6', 3.0)}.items():
     MATS[k] = f
@@ -100,6 +113,7 @@ for k, f in {'lsteel': m_lsteel, 'lfin': m_lfin, 'lsteel_f': m_lsteel_f, 'lfin_f
 
 # ---------------------------------------------------------------- risen sheets (opt-in bake hook from bake2.bake_boss)
 RISEN_EXTRA = dict(RENDER['extra'], want_emit=True)
+C_ = baker.C
 HAZE = np.array([63, 214, 158]) / 255.0; HOT = np.array([190, 255, 232]) / 255.0
 
 
@@ -108,37 +122,118 @@ def _blur(E, sg):
     return np.stack([gaussian_filter(E[..., i], sg) for i in range(3)], -1)
 
 
+MEMBRANE = ('lmem_r', 'lfluke_r'); MEM_ALPHA = .5
+SMOKE = np.array([52, 150, 112]) / 255.0; SMOKE_HOT = np.array([140, 236, 198]) / 255.0
+
+
 def post_risen(img, E):
-    """bake the spectral haze into the frame: a soft mint glow from the emissive parts, fading out with distance (gaussian falloff),
-    laid over the ground/shadow pixels and added as light spill on the body. Straight-alpha uint8 in and out."""
-    Hz = _blur(E, 4.5) * 1.6 + _blur(E, 1.6) * .4
+    """v5: only a tight light spill around the emissive parts (spine column, fin tips) - the broad blur haze is gone; the
+    smoke trails (smoke_layer) carry the spectral atmosphere. Straight-alpha uint8 in and out."""
+    Hz = _blur(E, 3.0) * 1.1 + _blur(E, 1.2) * .3
     inten = np.clip(Hz.max(-1) / .9, 0, 1)[..., None]
     hc = HAZE * (1 - inten) + HOT * inten * .55 + HAZE * inten * .45
     rgb = img[..., :3] / 255.0; a = img[..., 3:4] / 255.0
-    ha = inten * .55
+    ha = inten * .38
     A = ha + a * (1 - ha)
     out_rgb = (hc * ha + rgb * a * (1 - ha)) / np.maximum(A, 1e-6)
     body = a > .9
-    out_rgb = np.where(body, np.clip(rgb + hc * inten * .22, 0, 1), out_rgb)
+    out_rgb = np.where(body, np.clip(rgb + hc * inten ** 1.5 * .12, 0, 1), out_rgb)
     A = np.where(body, a, A)
-    return (np.clip(np.concatenate([out_rgb, A], -1), 0, 1) * 255 + .5).astype(np.uint8)
+    return np.concatenate([out_rgb, A], -1)
 
 
-def glow_frame(E):
+def smoke_layer(m, heading, box, P, c, shape):
+    """baked spectral smoke: wispy streamlines that peel off the tail flanks and stream out of the fan, curling as they go and
+    thinning/widening with translucent falloff. Deterministic per source; the curl phase follows the walk cell so it flows."""
+    from scipy.ndimage import gaussian_filter
+    H, W = shape; SS = 3; x0, y0 = box[0], box[1]
+    ca, sa = math.cos(heading), math.sin(heading)
+    def scr(q):
+        wx = ca * q[0] - sa * q[1]; wy = sa * q[0] + ca * q[1]
+        return np.array([(wx - x0) * P * SS, (wy - C_ * q[2] - y0) * P * SS])
+    thin = np.zeros((H * SS, W * SS)); wide = np.zeros_like(thin)
+    back = np.array([-ca, -sa]); perp = np.array([-back[1], back[0]])
+    ph = (c / 6.0 if c < 6 else 0.0) * TAU
+    root = scr(m.points['smroot'][0])
+    rng = np.random.RandomState(4242); step = 1.1 * SS
+    def splat(A, pt, wgt):
+        x, y = pt; ix, iy = int(x), int(y)
+        if 0 <= ix < A.shape[1] - 1 and 0 <= iy < A.shape[0] - 1:
+            fx, fy = x - ix, y - iy
+            A[iy, ix] += wgt * (1 - fx) * (1 - fy); A[iy, ix + 1] += wgt * fx * (1 - fy)
+            A[iy + 1, ix] += wgt * (1 - fx) * fy; A[iy + 1, ix + 1] += wgt * fx * fy
+    for name in sorted(k for k in m.points if k.startswith('smt') or k.startswith('smf')):
+        q = scr(m.points[name][0]); fan = name.startswith('smf')
+        tt = (int(name[3:]) - 10) / 14.0 if not fan else 1.0           # 0 at mid-tail .. 1 at the fan
+        for j in range(2 if fan else 3):
+            seed = rng.uniform(0, TAU); amp = rng.uniform(.6, 1.2); side = (1, -1)[j % 2] if not fan else rng.choice([-1, 1])
+            if fan:
+                d = q - root; d = d / (np.linalg.norm(d) + 1e-6); d = d * .8 + back * .4
+                N = int(rng.uniform(34, 52)); base = .9
+            else:
+                ang = rng.uniform(.5, 1.1); d = back * math.cos(ang) + perp * side * math.sin(ang)
+                N = int(rng.uniform(30, 50) * (.7 + .5 * tt)); base = .7 + .5 * tt
+            d = d / (np.linalg.norm(d) + 1e-6); pos = q.copy() + perp * side * rng.uniform(-2, 2) * SS
+            for k in range(N):
+                u_ = k / N
+                turn = amp * .11 * math.sin(k * .21 + seed + ph) + .03 * side
+                cs, sn = math.cos(turn), math.sin(turn); d = np.array([cs * d[0] - sn * d[1], sn * d[0] + cs * d[1]])
+                d = d + np.array([0, -.025]); d = d / np.linalg.norm(d)
+                pos = pos + d * step
+                wgt = base * (1 - u_) ** 1.3 * (.45 + .55 * math.sin(k * .37 + seed * 3 + ph) ** 2)
+                splat(thin, pos, wgt * (1 - u_)); splat(wide, pos, wgt * u_)
+    s1, s2 = 1.3 * SS, 3.6 * SS
+    D = gaussian_filter(thin, s1) * step * 2.5066 * s1 * .7 + gaussian_filter(wide, s2) * step * 2.5066 * s2 * .6
+    D = D.reshape(H, SS, W, SS).mean((1, 3))
+    D = 1 - np.exp(-D * 1.6)
+    yy, xx = np.mgrid[0:H, 0:W]; edge = np.clip(np.minimum(np.minimum(xx, W - 1 - xx), np.minimum(yy, H - 1 - yy)) / 10.0, 0, 1)
+    return np.clip(D * edge, 0, 1)
+
+
+def add_smoke(rgba, D):
+    """smoke sits under the body (body occludes it) with a faint veil over the tail; colour deepens to a hot mint where dense."""
+    rgb, a = rgba[..., :3], rgba[..., 3:4]; d = D[..., None]
+    sc = SMOKE * (1 - d) + SMOKE_HOT * d
+    sa = d * .72
+    A = a + sa * (1 - a)
+    out = (rgb * a + sc * sa * (1 - a)) / np.maximum(A, 1e-6)
+    out = out + sc * d * .18 * a                                         # faint veil where it drifts over the body
+    return (np.clip(np.concatenate([out, A], -1), 0, 1) * 255 + .5).astype(np.uint8)
+
+
+def glow_frame(E, D=None):
     """additive pulse layer (drawn 'lighter' at runtime with a slow alpha pulse): colour = mint, alpha = glow intensity."""
     G = _blur(E, 2.5) * 1.8 + E * .6
-    inten = np.clip(G.max(-1) / .8, 0, 1)[..., None]
+    inten = np.clip(G.max(-1) / .8, 0, 1)
+    if D is not None: inten = np.maximum(inten, D * .45)
+    inten = inten[..., None]
     c = HAZE * (1 - inten * .5) + HOT * inten * .5
     return (np.clip(np.concatenate([c * (inten > 0), inten], -1), 0, 1) * 255 + .5).astype(np.uint8)
+
+
+def _render(prims, d, box, P, st):
+    return rig.render_unit(prims, d / 32 * TAU, box, P, 3, ao=RENDER['ao'], damage=(0, .45, .9)[st], seed=st,
+                           tint=RENDER['tint'], extra=RISEN_EXTRA)
 
 
 def _risen_job(a):
     st, d, c, box, P = a
     walk = 6
     m = leviathan(c / walk, 0, st, risen=True) if c < walk else leviathan(0, 1, st, risen=True)
-    img, E = rig.render_unit(m.scale(1.28).prims, d / 32 * TAU, box, P, 3, ao=RENDER['ao'], damage=(0, .45, .9)[st], seed=st,
-                             tint=RENDER['tint'], extra=RISEN_EXTRA)
-    return post_risen(img, E), (glow_frame(E) if st == 0 else None)
+    m.scale(1.28); prims = m.prims
+    img, E = _render(prims, d, box, P, st)
+    # see-through membranes: a second pass with the membranes hidden (same prim list/indices, so every other pixel matches),
+    # then blend the membrane over what is behind it at MEM_ALPHA (premultiplied), emission likewise; its shadow is lighter too.
+    hid = [baker.Prim(q.type, q.pos, q.size, q.R, q.mat, q.layer, q.k, q.tag, False, False) if q.mat in MEMBRANE else q for q in prims]
+    img0, E0 = _render(hid, d, box, P, st)
+    f1 = img.astype(float) / 255; f0 = img0.astype(float) / 255
+    c1 = f1[..., :3] * f1[..., 3:4]; c0 = f0[..., :3] * f0[..., 3:4]
+    A = f0[..., 3:4] + (f1[..., 3:4] - f0[..., 3:4]) * MEM_ALPHA
+    C3 = c0 + (c1 - c0) * MEM_ALPHA
+    mix_ = (np.clip(np.concatenate([C3 / np.maximum(A, 1e-6), A], -1), 0, 1) * 255 + .5).astype(np.uint8)
+    E = E0 + (E - E0) * MEM_ALPHA
+    D = smoke_layer(m, d / 32 * TAU, box, P, c, img.shape[:2])
+    return add_smoke(post_risen(mix_, E), D), (glow_frame(E, D) if st == 0 else None)
 
 
 def bake_risen(pool, meta, out, P):
@@ -147,7 +242,7 @@ def bake_risen(pool, meta, out, P):
     from PIL import Image
     samp = [(leviathan(ph, a_, st, risen=True).scale(1.28).prims, math.radians(h)) for st in (0, 2) for h in range(0, 360, 30)
             for ph, a_ in ((0, 0), (.25, 0), (.5, 0), (.75, 0), (0, 1))]
-    bb = rig.bounds_for(samp); box = rig.box_for(bb, P, pad=14)
+    bb = rig.bounds_for(samp); box = rig.box_for(bb, P, pad=4)          # v5: smoke fades out at the cell edge; tight pad keeps memory down
     x0, y0, W, H = box; nc = 7
     res = [pool.map(_risen_job, [(st, d, c, box, P) for d in range(32) for c in range(nc)], chunksize=4) for st in range(3)]
     cx0, cy0, cx1, cy1 = bake2.crop_box([[r[0] for r in rs] for rs in res])
@@ -170,6 +265,60 @@ RENDER['bake_extra'] = bake_risen
 
 def _unit(v):
     v = np.asarray(v, float); n = np.linalg.norm(v); return v / n if n > 1e-9 else v
+
+
+def _strip(m, a, b, wid, mat):
+    dd = b - a; L2 = np.linalg.norm(dd)
+    if L2 < 1.5: return
+    yd = math.degrees(math.atan2(dd[1], dd[0])); pd = -math.degrees(math.atan2(dd[2], math.hypot(dd[0], dd[1])))
+    m.box(tuple((a + b) * .5), (L2 + .6, wid, .7), mat, rot=(0, pd, yd))
+
+
+def _membrane(m, root, tips, Rf, torn, mat, NQ, u, sag):
+    """torn see-through membrane between finger rays: radial strips cut into inner/mid/outer pieces; outer pieces go missing or
+    stop short at random, so the edge is ragged and the skin has rips. Composited translucent in _risen_job."""
+    for k in range(len(tips) - 1):
+        ta, tb = tips[k], tips[k + 1]; span = np.linalg.norm(tb - ta)
+        for q in range(NQ):
+            al = (q + .5) / NQ; tip = ta * (1 - al) + tb * al
+            tip = tip - u * math.sin(al * math.pi) * sag
+            frac = Rf.uniform(.7, 1.02) if Rf.random() < .55 else Rf.uniform(.4, .75)
+            cuts = [0, .34, Rf.uniform(.55, .72), frac]
+            for z in range(3):
+                a0, a1 = cuts[z], cuts[z + 1]
+                if a1 - a0 < .06: continue
+                if z == 2 and Rf.random() < .18 + torn: continue                  # rip at the outer edge
+                if z == 1 and Rf.random() < .07 + torn * .5: continue             # hole in the skin
+                wid = span / NQ * (a0 + a1) * .5 * 1.3 + 1.0
+                _strip(m, root + (tip - root) * a0, root + (tip - root) * a1, wid, mat)
+
+
+def _risen_fins(m, roots, f, s, u, flap, Rf, torn, MS):
+    """v5 risen wing fins: thin finger bones carrying tattered translucent membranes (no spined fans, no ember tips)."""
+    for sd, root in zip((1, -1), roots):
+        tips = []
+        for k in range(6):
+            a = math.radians(22 + k * 15)
+            ln = (62 - k * 3.0) * Rf.uniform(.86, 1.08)
+            d = _unit(s * sd * math.cos(a) - f * math.sin(a))
+            tip = root + d * ln + u * (flap * (ln / 52) + 4 - k * 1.5)
+            tips.append(tip)
+            bones.chain(m, [root, root + (tip - root) * .5 + u * 3.0, tip], 2.4 if k == 0 else 1.6, .3, MS, joints=False)
+        _membrane(m, root, tips, Rf, torn + .08, 'lmem_r', 7, u, 2.0)
+
+
+def _risen_fluke(m, p, f, s, u, fl, R, MS):
+    """v5 risen fan: a wide flowing fan of fine rays with a torn translucent membrane, tips lifting in a slow curl."""
+    tips = []
+    for k in range(11):
+        a = math.radians(-75 + k * 15)
+        d = _unit(-f * math.cos(a) + s * math.sin(a))
+        ln = (40 + 14 * math.cos(a * 1.3)) * R.uniform(.8, 1.12)
+        tip = p + d * ln + u * (fl * math.cos(a) + 3 * math.sin(k * 1.7)); tip[2] = max(1.0, tip[2])
+        tips.append(tip)
+        bones.chain(m, [p, p + (tip - p) * .5 + u * 1.2, tip], 1.5, .3, MS, joints=False)
+        m.point('smf%02d' % k, tuple(tip))
+    _membrane(m, p, tips, R, .12, 'lfluke_r', 4, u, .8)
 
 
 def leviathan(ph, atk, stage, beached=None, risen=False):
@@ -245,48 +394,54 @@ def leviathan(ph, atk, stage, beached=None, risen=False):
     flap = (math.sin(ph * TAU) * 7 if not dead else 0) + (9 if atk and not dead else 0)
     Rf = random.Random(777 + stage * 3 + (0 if beached is None else 40 + beached))
     torn = .4 if dead else (0.0, .12, .3)[stage]
-    for sd in (1, -1):
-        root = p + s * sd * w * .62 + u * h * .35
-        rays = []
-        NR = 7
-        for k in range(NR):
-            a = math.radians(14 + k * 11.5)
-            ln = (50 - k * 3.2) * Rf.uniform(.86, 1.05) * (1 if stage < 2 or k % 3 else .72) * (.82 if dead else 1)
-            d = _unit(s * sd * math.cos(a) - f * math.sin(a))
-            tip = root + d * ln + u * ((flap if not dead else 0) * (ln / 52) - (13 if dead else 0) + 3 - k * 1.1)
-            if dead: tip[2] = max(1.0, tip[2])
-            mid = root + (tip - root) * .5 + u * (3.0 if not dead else -2)
-            rays.append((tip, mid, ln))
-            bones.chain(m, [root, mid, tip], 3.4 if k < 2 else 2.4, .5, MS, joints=False)
-            if not dead: seg(m, tip - d * 5, tip + d * 2.0, 2.2, .3, MEM)                                    # ember-tipped spine
-        for k in range(NR - 1):                                                                              # membrane panel between rays k, k+1
-            if Rf.random() < torn: continue
-            (ta, ma, la), (tb, mb, lb) = rays[k], rays[k + 1]
-            for q in range(4):
-                al = (q + .5) / 4
-                tip = ta * (1 - al) + tb * al; edge = root + (tip - root) * Rf.uniform(.62, .96) * (1 if not dead else .85)
-                dd = edge - root; L2 = np.linalg.norm(dd)
-                if L2 < 3: continue
-                yd = math.degrees(math.atan2(dd[1], dd[0])); pd = -math.degrees(math.atan2(dd[2], math.hypot(dd[0], dd[1])))
-                m.box(tuple(root + dd * .5), (L2, max(3.0, L2 * .13), 1.0), MF, rot=(0, pd, yd))
-                if q in (0, 3) and Rf.random() < .75:                                                             # little barbs along the torn edge
-                    dn = _unit(dd); seg(m, edge - dn * 1.0, edge + dn * Rf.uniform(3, 6) + u * .5, 1.6, .25, MS)
+    if risen and not dead:
+        _risen_fins(m, [p + s * sd * w * .62 + u * h * .35 for sd in (1, -1)], f, s, u, flap, Rf, torn, MS)
+    else:
+        for sd in (1, -1):
+            root = p + s * sd * w * .62 + u * h * .35
+            rays = []
+            NR = 7
+            for k in range(NR):
+                a = math.radians(14 + k * 11.5)
+                ln = (50 - k * 3.2) * Rf.uniform(.86, 1.05) * (1 if stage < 2 or k % 3 else .72) * (.82 if dead else 1)
+                d = _unit(s * sd * math.cos(a) - f * math.sin(a))
+                tip = root + d * ln + u * ((flap if not dead else 0) * (ln / 52) - (13 if dead else 0) + 3 - k * 1.1)
+                if dead: tip[2] = max(1.0, tip[2])
+                mid = root + (tip - root) * .5 + u * (3.0 if not dead else -2)
+                rays.append((tip, mid, ln))
+                bones.chain(m, [root, mid, tip], 3.4 if k < 2 else 2.4, .5, MS, joints=False)
+                if not dead: seg(m, tip - d * 5, tip + d * 2.0, 2.2, .3, MEM)                                    # ember-tipped spine
+            for k in range(NR - 1):                                                                              # membrane panel between rays k, k+1
+                if Rf.random() < torn: continue
+                (ta, ma, la), (tb, mb, lb) = rays[k], rays[k + 1]
+                for q in range(4):
+                    al = (q + .5) / 4
+                    tip = ta * (1 - al) + tb * al; edge = root + (tip - root) * Rf.uniform(.62, .96) * (1 if not dead else .85)
+                    dd = edge - root; L2 = np.linalg.norm(dd)
+                    if L2 < 3: continue
+                    yd = math.degrees(math.atan2(dd[1], dd[0])); pd = -math.degrees(math.atan2(dd[2], math.hypot(dd[0], dd[1])))
+                    m.box(tuple(root + dd * .5), (L2, max(3.0, L2 * .13), 1.0), MF, rot=(0, pd, yd))
+                    if q in (0, 3) and Rf.random() < .75:                                                             # little barbs along the torn edge
+                        dn = _unit(dd); seg(m, edge - dn * 1.0, edge + dn * Rf.uniform(3, 6) + u * .5, 1.6, .25, MS)
     # ---------------------------------------------------------------- fan fluke
     t, p, w, h = st[n]; f, s, u = frame(n)
     fl = math.sin(ph * TAU * 2) * 3 if not dead else 0
-    prev = None
-    for k in range(9):
-        a = math.radians(-64 + k * 16)
-        d = _unit(-f * math.cos(a) + s * math.sin(a))
-        ln = 26 + 8 * math.cos(a * 1.4) + (R.uniform(-3, 2) if stage else 0)
-        tip = p + d * ln + u * (fl * math.cos(a) - (3 if dead else 0)); tip[2] = max(1.0, tip[2])
-        bones.chain(m, [p, p + (tip - p) * .5 + u * 1.2, tip], 2.6, .4, MS, joints=False)
-        if prev is not None:
-            c = (p + prev + tip) / 3; dd = (prev + tip) / 2 - p; L2 = np.linalg.norm(dd)
-            yd = math.degrees(math.atan2(dd[1], dd[0]))
-            m.box(tuple(p + dd * .55), (L2 * .95, np.linalg.norm(tip - prev) * .7 + 1.5, .8), MFF, rot=(0, 0, yd))
-            if not dead and k % 2: seg(m, (prev + tip) / 2 - dd * .08, (prev + tip) / 2 + dd * .06, 2.0, .3, MEM)
-        prev = tip
+    if risen and not dead:
+        _risen_fluke(m, p, f, s, u, fl, R, MS)
+    else:
+        prev = None
+        for k in range(9):
+            a = math.radians(-64 + k * 16)
+            d = _unit(-f * math.cos(a) + s * math.sin(a))
+            ln = 26 + 8 * math.cos(a * 1.4) + (R.uniform(-3, 2) if stage else 0)
+            tip = p + d * ln + u * (fl * math.cos(a) - (3 if dead else 0)); tip[2] = max(1.0, tip[2])
+            bones.chain(m, [p, p + (tip - p) * .5 + u * 1.2, tip], 2.6, .4, MS, joints=False)
+            if prev is not None:
+                c = (p + prev + tip) / 3; dd = (prev + tip) / 2 - p; L2 = np.linalg.norm(dd)
+                yd = math.degrees(math.atan2(dd[1], dd[0]))
+                m.box(tuple(p + dd * .55), (L2 * .95, np.linalg.norm(tip - prev) * .7 + 1.5, .8), MFF, rot=(0, 0, yd))
+                if not dead and k % 2: seg(m, (prev + tip) / 2 - dd * .08, (prev + tip) / 2 + dd * .06, 2.0, .3, MEM)
+            prev = tip
     # ---------------------------------------------------------------- armoured skull with three horns
     t, p, w, h = st[0]; f, s, u = frame(0)
     yd = math.degrees(math.atan2(f[1], f[0]))
@@ -321,6 +476,9 @@ def leviathan(ph, atk, stage, beached=None, risen=False):
         for (t0, a0, u0), (t1, a1, u1) in zip(tops, tops[1:]):        # one continuous column, not beads
             seg(m, a0, a1, 4.6 * (1 - t0 * .6), 4.6 * (1 - t1 * .6), 'lspine')
             seg(m, a0 + u0 * 1.4, a1 + u1 * 1.4, 2.2 * (1 - t0 * .6), 2.2 * (1 - t1 * .6), 'lcore')
+        # smoke sources for the baked spectral trails: tail stations (drift off the flanks) and the fan
+        for i in range(10, n + 1, 2): m.point('smt%02d' % i, tuple(st[i][1] + V(0, 0, st[i][3] * .5)))
+        m.point('smroot', tuple(st[n][1]))
         # broken gold collar behind the skull, with short hanging chains (Leviathan.png risen)
         t, p, w, h = st[2]; f, s, u = frame(2)
         yd = math.degrees(math.atan2(f[1], f[0])); rr = w * 1.08
