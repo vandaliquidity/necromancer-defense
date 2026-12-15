@@ -358,6 +358,28 @@
 "walk": 6
 }
 },
+"hero": {
+"P": 3.0,
+"ax": 56.25,
+"ay": 147.21,
+"cols": 7,
+"decodedMB": 30.2,
+"dirs": 32,
+"files": [
+"necro_0.webp",
+"necro_1.webp",
+"necro_2.webp",
+"necro_3.webp"
+],
+"h": 198,
+"nc": 7,
+"r0": 11.0,
+"rows": 32,
+"stages": 4,
+"top": 50.7,
+"w": 170,
+"walk": 6
+},
 "machine": {
 "assaultTank": {
 "P": 0.8,
