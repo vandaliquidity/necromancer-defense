@@ -75,7 +75,7 @@ globalThis.Soulmark.hero=function(g,h,t,low){
   if(tier>=2){g.setLineDash([3,6]);g.strokeStyle=tier>=3?'rgba(255,224,156,.7)':'rgba(197,153,255,.55)';g.beginPath();g.ellipse(0,fy,rr+6,(rr+6)*.56,0,0,7);g.stroke()}
   g.setLineDash([])}
  // The baked Necromancer forms carry their own orbiting skulls and armour; keep only the sigil (hero identity) on top.
- if(window.__baked2&&__baked2.heroModel&&__baked2.heroModel(h))return
+ {const b2=globalThis.__baked2;if(b2&&b2.heroModel&&b2.heroModel(h))return}
  for(let i=0;i<3;i++){
   const a=(low?0:t*1.5)+i*Math.PI*2/3
   const x=Math.cos(a)*rad,y=Math.sin(a)*rad*.56
