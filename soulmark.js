@@ -20,12 +20,17 @@ function paint(g,z,x,y,r,face,sc,t,heave,low){
  function poly(color,...pts){g.fillStyle=color;g.beginPath();for(const v of pts)g.lineTo(...v);g.closePath();g.fill()}
  function line(color,w,...pts){g.lineWidth=w;g.strokeStyle=color;g.beginPath();for(const v of pts)g.lineTo(...v);g.stroke()}
  g.lineJoin='round';g.lineCap='round'
- // Horns on the head. The short central blade stays legible in profile.
- for(const side of [-1,0,1]){
-   const a=side*16
-   poly('#211725',pt(116,a-7,36),pt(157+(side?0:9),a*1.65,54),pt(116,a+7,36))
-   poly(ally?'#fff3ce':'#e2bfa0',pt(118,a-4,36),pt(153+(side?0:9),a*1.65,52),pt(119,a+4,36))
+ // Horns: tapered, curved bone blades sweeping out, up and back from the brow (as in the reference painting); dark rim keeps them legible on dark skin.
+ const horn=(P0,P1,P2,w)=>{
+   const A=pt(...P0),B=pt(...P1),C=pt(...P2),n=5,seg=[]
+   for(let i=0;i<=n;i++){const u=i/n,v=1-u;seg.push([v*v*A[0]+2*u*v*B[0]+u*u*C[0],v*v*A[1]+2*u*v*B[1]+u*u*C[1],w*(1-u*.88)])}
+   g.strokeStyle='#150d1a'
+   for(let i=0;i<n;i++){g.lineWidth=seg[i][2]+3;g.beginPath();g.moveTo(seg[i][0],seg[i][1]);g.lineTo(seg[i+1][0],seg[i+1][1]);g.stroke()}
+   g.strokeStyle=ally?'#fff0c8':'#d9b996'
+   for(let i=0;i<n;i++){g.lineWidth=seg[i][2];g.beginPath();g.moveTo(seg[i][0],seg[i][1]);g.lineTo(seg[i+1][0],seg[i+1][1]);g.stroke()}
  }
+ for(const sd of [-1,1])horn([121,sd*13,38],[108,sd*34,50],[92,sd*40,84],9)
+ horn([127,0,42],[126,0,56],[119,0,80],7)
  for(const d of [-1,1]){
    const center=pt(129,13*d,40)
    if(!low){g.shadowColor=col;g.shadowBlur=10}
