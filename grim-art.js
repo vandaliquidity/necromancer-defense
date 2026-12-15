@@ -4,7 +4,7 @@
 // (2) moonlit colour grade: the world is pulled to a cool, desaturated night (one multiply + one saturation pass per frame, drawn
 // before health bars / labels so the UI keeps its colours), then warm firelight is added back only around the Necropolis,
 // braziers and torches (cached radial sprites, 'lighter'); (3) a feathered fog-of-war edge (blurred per-tile alpha, computed only
-// when the fog changes) and a soft vignette. ?grim=0 turns the grade/fog/vignette off, ?skel=0 keeps the old skeleton sprites.
+// when the fog changes); the old drifting mist veil is switched off. ?grim=0 turns the grade/fog changes off, ?skel=0 keeps the old skeleton sprites.
 (() => {
   const q = location.search;
   const G9 = window.__grim = { grade: !/grim=0/.test(q), skel: !/skel=0/.test(q), skelReady: false, stats: {} };
@@ -19,12 +19,11 @@
       const done = () => { if (--left === 0) { G9.skelReady = true; } };
       im.onload = () => {
         try {
-          let d = SPR[k];
-          if (!d) {                 // a sheet with no classic sprite yet: scale like the colossus on low-memory devices
-            const ref = SPR.m_colossus, f = ref && ref.P ? ref.P / 2.2 : 1;
-            d = { w: m.w * f, h: m.h * f, ax: m.ax * f, ay: m.ay * f, P: m.P * f, r: m.r, cols: m.cols, rows: m.rows, nf: m.nf, walk: m.walk, lay: m.lay, kind: 'unit' };
-            d.w = Math.round(d.w); d.h = Math.round(d.h);
-          }
+          // sheets are baked at up x the classic resolution and drawn up x larger (same anchor, radius, hitbox and spacing);
+          // on low-memory devices (SPR_LOW scaled the classic sheet by f0) the resolution boost is dropped, the larger draw is kept
+          const old = SPR[k], up = m.up || 1, f0 = old && m.w0 ? old.w / m.w0 : 1, q = f0 < .999 ? f0 / up : 1;
+          const d = Object.assign(old || { kind: 'unit' }, { w: Math.round(m.w * q), h: Math.round(m.h * q), ax: m.ax * q, ay: m.ay * q, P: m.P * q / up,
+            r: m.r, cols: m.cols, rows: m.rows, nf: m.nf, walk: m.walk, lay: m.lay });
           const W = d.w * d.cols, H = d.h * d.rows, c = mkCanvas(W, H), g = c.getContext('2d');
           if (W !== im.width) { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; }
           g.drawImage(im, 0, 0, W, H);
@@ -51,7 +50,7 @@
       if (!G9.grade) return _rf.apply(this, arguments);
       const d = fogImg.data, W = MW, H = MH, n = W * H;
       if (!A || A.length !== n) { A = new Float32Array(n); Bf = new Float32Array(n); }
-      const EX = (typeof ACT2 !== 'undefined' && ACT2) ? 70 : 125;
+      const EX = (typeof ACT2 !== 'undefined' && ACT2) ? 70 : 100;
       for (let i = 0; i < n; i++) A[i] = VIS[i] ? 0 : (explored[i] ? EX : 255);
       // two separable [1 2 3 2 1] passes = soft ~3-tile feather (cheap: runs only when the fog changes)
       for (let p = 0; p < 2; p++) {
@@ -61,7 +60,7 @@
           for (let x = 0; x < W; x++) A[r + x] = (Bf[ya + x] + 2 * Bf[yb + x] + 3 * Bf[r + x] + 2 * Bf[yc + x] + Bf[ye + x]) / 9; }
       }
       for (let i = 0; i < n; i++) { const k = i * 4, a = A[i]; const u = a > 200 ? (a - 200) / 55 : 0;
-        d[k] = 8 * (1 - u); d[k + 1] = 10 * (1 - u); d[k + 2] = 16 * (1 - u); d[k + 3] = a < 4 && VIS[i] ? 0 : a; }
+        d[k] = 4 * (1 - u); d[k + 1] = 5 * (1 - u); d[k + 2] = 9 * (1 - u); d[k + 3] = a < 4 && VIS[i] ? 0 : a; }
       fogG.putImageData(fogImg, 0, 0); G.fogDirty = false;
     };
   }
@@ -105,24 +104,18 @@
     renderTerrain = function () { const out = _rt.apply(this, arguments); try { if (a2on()) { a2load(); a2paint(); } } catch (e) { console.warn('act2 ground', e); } return out; };
   }
 
-  // ------------------------------------------------------------------ 3. moonlight grade + firelight + vignette
+  // ------------------------------------------------------------------ 3. moonlight grade + firelight
   const LIGHT = { base: [300, 1.0], pyre: [150, .85], catapult: [95, .55], mortar: [95, .55], cauldron: [120, .65], merc: [120, .6], lantern: [120, .75],
     spike: [80, .45], obelisk: [80, .4], lich: [85, .4], soulLance: [80, .4], sniper: [80, .4], bell: [80, .4], beacon: [90, .5], outpost: [100, .55],
     harvester: [90, .45], barracks: [120, .6], workshop: [120, .6], dtower: [130, .6] };
   const ZLIGHT = { tower: [130, .7], gate: [150, .8], heart: [170, .8], crypt: [110, .55], battery: [120, .6], outpost: [120, .6], general: [120, .6] };
-  let warm = null, vig = null, vigW = 0, vigH = 0;
+  let warm = null;
   function warmSpr() {
     if (warm) return warm; const c = mkCanvas(256, 256), g = c.getContext('2d'), gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
     gr.addColorStop(0, 'rgba(255,150,70,.42)'); gr.addColorStop(.35, 'rgba(240,110,45,.20)'); gr.addColorStop(.7, 'rgba(200,80,30,.06)'); gr.addColorStop(1, 'rgba(160,60,20,0)');
     g.fillStyle = gr; g.fillRect(0, 0, 256, 256); return (warm = c);
   }
-  function vignette(W, H) {
-    if (vig && vigW === W && vigH === H) return vig; vigW = W; vigH = H;
-    const c = mkCanvas(W, H), g = c.getContext('2d'), R = Math.hypot(W, H) / 2, gr = g.createRadialGradient(W / 2, H * .45, R * .38, W / 2, H * .45, R * 1.02);
-    gr.addColorStop(0, 'rgba(4,6,12,0)'); gr.addColorStop(.6, 'rgba(4,6,12,.22)'); gr.addColorStop(1, 'rgba(2,3,8,.62)');
-    g.fillStyle = gr; g.fillRect(0, 0, W, H); return (vig = c);
-  }
-  G9.tone = { mul: 'rgb(170,180,208)', sat: .4, fire: 1.0 };
+  G9.tone = { soft: 'rgb(84,94,122)', mul: 'rgb(200,208,230)', sat: .2, fire: 1.0 };
   window.__grimWorld = function (t, vx, vy, vw, vh) {
     if (!G9.grade) return;
     const low = typeof GFX563 !== 'undefined' && GFX563.glowSkip;
@@ -130,7 +123,9 @@
     // moonlight: desaturate, then a cool multiply (screen space, one quad each)
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (!low) { ctx.globalCompositeOperation = 'saturation'; ctx.globalAlpha = G9.tone.sat; ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, VW, VH); }
-    ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 1; ctx.fillStyle = G9.tone.mul; ctx.fillRect(0, 0, VW, VH);
+    // soft-light with a cool dark tone: pulls the mid-tones down and cools them while blacks stay black and highlights stay bright (contrast, not haze)
+    ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = 1; ctx.fillStyle = G9.tone.soft; ctx.fillRect(0, 0, VW, VH);
+    ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = G9.tone.mul; ctx.fillRect(0, 0, VW, VH);
     ctx.restore();
     // firelight back in world space, only where there is fire
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; const S = warmSpr(), fl = .9 + .1 * Math.sin(t * 7.3) * Math.sin(t * 3.1), k0 = G9.tone.fire;
@@ -141,9 +136,9 @@
       if (!explored[tileAt(z.x, z.y)]) continue; const r = L[0]; ctx.globalAlpha = Math.min(1, L[1] * fl * k0); ctx.drawImage(S, z.x - r, z.y - r * .8 - 12, r * 2, r * 1.6); }
     ctx.restore();
   };
-  // vignette after the whole frame (over fog, under the DOM HUD)
-  if (typeof render === 'function') {
-    const _r = render;
-    render = function () { const out = _r.apply(this, arguments); try { if (G9.grade && typeof G !== 'undefined' && G.mode !== 'intro') { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.drawImage(vignette(VW, VH), 0, 0); ctx.restore(); } } catch (e) {} return out; };
-  }
+  // round 2: no milky veil. The v5.6 drifting mist sprites (light grey-violet, on the #ov56 overlay canvas) washed the whole
+  // battlefield out; with the grade on they are switched off. The existing dark vignette on that overlay stays, so no second
+  // vignette is drawn on the game canvas any more (one full-screen draw less per frame).
+  try { if (G9.grade && typeof fog56On !== 'undefined') fog56On = false; } catch (e) {}
+  G9.setGrade = v => { G9.grade = !!v; try { fog56On = !G9.grade; } catch (e) {} try { G.fogDirty = true; } catch (e) {} };
 })();

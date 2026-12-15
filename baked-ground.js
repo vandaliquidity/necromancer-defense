@@ -5,7 +5,7 @@
 (function(){
  const B=window.BAKED,GM=B&&B.ground;if(!GM||typeof renderTerrain!=='function'||typeof terr==='undefined')return;
  const bk=window.__baked;if(!bk)return;
- const V='?v='+(B.version||1)+'g2'+(typeof V5_VERSION!=='undefined'?V5_VERSION:'');
+ const V='?v='+(B.version||1)+'g7'+(typeof V5_VERSION!=='undefined'?V5_VERSION:'');
  const TI={};let PA=null,ready=false,want=0,got=0,loadStarted=false;
  function loadAll(){if(loadStarted)return;loadStarted=true;const f=(k,file)=>{want++;const im=new Image();im.decoding='async';im.onload=()=>{TI[k]=im;if(++got===want){ready=true;rerender();}};im.onerror=()=>{console.warn('ground art missing',file);};im.src='assets/baked/'+file+V;};
   for(const n in GM.tiles)if(!/^(snow|slush|ash)$/.test(n))f(n,'ground_'+n+'.webp');f('props','ground_props.webp');}
@@ -19,7 +19,7 @@
  let MK={},stageKey=null,GRS=null,MW8=0,MH8=0;
  // ---------- low-frequency material masks (1 px = 8 world px, bilinear-upscaled when composited) ----------
  function makeMasks(seed){const mw=Math.ceil(WPX/8),mh=Math.ceil(HPX/8);MW8=mw;MH8=mh;const out={};
-  const defs={grass:{s:101,sc:430,lo:.565,hi:.615,sc2:60,amp:.2},mud:{s:201,sc:360,lo:.405,hi:.35,sc2:50,amp:.22,inv:1},frost:{s:301,sc:520,lo:.565,hi:.625,sc2:70,amp:.18}};
+  const defs={grass:{s:101,sc:430,lo:.565,hi:.615,sc2:60,amp:.2},mud:{s:201,sc:360,lo:.405,hi:.35,sc2:50,amp:.22,inv:1},frost:{s:301,sc:520,lo:.545,hi:.6,sc2:70,amp:.18}};
   const arr={};for(const k in defs)arr[k]=new Float32Array(mw*mh);
   for(let y=0;y<mh;y++)for(let x=0;x<mw;x++){const wx=x*8,wy=y*8,i=y*mw+x;
    for(const k in defs){const d=defs[k];const v=fbm(wx/d.sc,wy/d.sc,seed+d.s)+(fbm(wx/d.sc2,wy/d.sc2,seed+d.s+5)-.5)*d.amp;arr[k][i]=d.inv?sm(d.lo,d.hi,v):sm(d.lo,d.hi,v);}
@@ -47,12 +47,14 @@
   // soil variants: lighter dry dust patches reuse the lane tile at low alpha, offset so they do not line up
   layer(TI.grass,masks.grass,8,R()*1024|0,R()*1024|0,1,1);
   layer(TI.mud,masks.mud,8,R()*512|0,R()*512|0,1,1.15);
-  layer(TI.frost,masks.frost,8,R()*512|0,R()*512|0,.82,1);
+  // grim pass: deepen the earth before the frost goes on, so frost and snow catch the light against near-black ground
+  tg.globalCompositeOperation='multiply';tg.fillStyle='rgb(146,146,156)';tg.fillRect(0,0,WPX,HPX);tg.globalCompositeOperation='source-over';
+  layer(TI.frost,masks.frost,8,R()*512|0,R()*512|0,1,1);
   // large soft value variation: shadowed hollows and lighter ridges
   tg.globalCompositeOperation='multiply';
   for(let i=0;i<WPX*HPX/110000;i++){const x=R()*WPX,y=R()*HPX,r=90+R()*260,gr=tg.createRadialGradient(x,y,0,x,y,r);gr.addColorStop(0,'rgba(30,30,38,.42)');gr.addColorStop(1,'rgba(30,30,38,0)');tg.fillStyle=gr;tg.fillRect(x-r,y-r,r*2,r*2);}
   tg.globalCompositeOperation='screen';
-  for(let i=0;i<WPX*HPX/160000;i++){const x=R()*WPX,y=R()*HPX,r=160+R()*380,gr=tg.createRadialGradient(x,y,0,x,y,r);const cool=R()<.7;gr.addColorStop(0,cool?'rgba(70,92,140,.22)':'rgba(110,84,56,.10)');gr.addColorStop(1,'rgba(0,0,0,0)');tg.fillStyle=gr;tg.fillRect(x-r,y-r,r*2,r*2);}
+  for(let i=0;i<WPX*HPX/160000;i++){const x=R()*WPX,y=R()*HPX,r=160+R()*380,gr=tg.createRadialGradient(x,y,0,x,y,r);const cool=R()<.7;gr.addColorStop(0,cool?'rgba(70,92,140,.10)':'rgba(110,84,56,.06)');gr.addColorStop(1,'rgba(0,0,0,0)');tg.fillStyle=gr;tg.fillRect(x-r,y-r,r*2,r*2);}
   tg.globalCompositeOperation='source-over';
   // graves: dark settled soil + baked headstones
   if(typeof graves!=='undefined'){for(const g of graves){const gr=tg.createRadialGradient(g.x,g.y,0,g.x,g.y,90);gr.addColorStop(0,'rgba(18,24,14,.55)');gr.addColorStop(1,'rgba(18,24,14,0)');tg.fillStyle=gr;tg.fillRect(g.x-90,g.y-90,180,180);
@@ -65,9 +67,10 @@
   for(let i=0;i<nB;i++){stamp('bonescatter',R()*WPX,R()*HPX,.8+R()*.4,R);}
   // glowing ley seams and a few ritual circles
   tg.lineCap='round';tg.lineJoin='round';
-  for(let i=0;i<Math.round(WPX*HPX/190000);i++){let x=R()*WPX,y=R()*HPX,a=R()*6.28;const n=5+R()*8|0,pts=[[x,y]];for(let j=0;j<n;j++){a+=(R()-.5)*1.3;x+=Math.cos(a)*(10+R()*16);y+=Math.sin(a)*(8+R()*12);pts.push([x,y]);}
-   seam(pts,R);}
-  for(let i=0;i<14;i++){circle(R()*WPX,R()*HPX,24+R()*20,R);}
+  // (v5.9 grim pass) the glowing ley seams and dashed ritual circles were removed: drawn effect geometry, not painted ground.
+  // Their random draws are kept so the rest of the map layout (props, graves, lanes) stays identical.
+  for(let i=0;i<Math.round(WPX*HPX/190000);i++){R();R();R();const n=5+R()*8|0;for(let j=0;j<n;j++){R();R();R();}}
+  for(let i=0;i<14;i++){R();R();R();for(let k=0;k<3;k++)R();}
   // darkened world edge
   tg.globalCompositeOperation='multiply';const E=380;
   for(const [x0,y0,x1,y1,rx,ry,rw,rh] of [[0,0,E,0,0,0,E,HPX],[WPX,0,WPX-E,0,WPX-E,0,E,HPX],[0,0,0,E,0,0,WPX,E],[0,HPX,0,HPX-E,0,HPX-E,WPX,E]]){const gr=tg.createLinearGradient(x0,y0,x1,y1);gr.addColorStop(0,'rgba(8,6,12,.75)');gr.addColorStop(1,'rgba(8,6,12,0)');tg.fillStyle=gr;tg.fillRect(rx,ry,rw,rh);}
@@ -126,7 +129,7 @@
   const crystals=[];for(let i=0;i<Math.round(34*bigN);i++){const x=R()*WPX,y=R()*HPX;if(add('crystal',x,y,1.0+R()*.3,460,60,80))crystals.push([x,y]);}
   // ley glow pooled on the ground under each crystal outcrop, with seams radiating
   for(const [x,y] of crystals){tg.save();tg.globalCompositeOperation='screen';const g=tg.createRadialGradient(x,y,0,x,y,70);g.addColorStop(0,'rgba(90,255,80,.38)');g.addColorStop(1,'rgba(90,255,80,0)');tg.fillStyle=g;tg.fillRect(x-70,y-70,140,140);tg.restore();
-   for(let k=0;k<3;k++){let a=R()*6.28,px=x,py=y;const pts=[[px,py]];for(let j=0;j<5;j++){a+=(R()-.5)*1.1;px+=Math.cos(a)*14;py+=Math.sin(a)*10;pts.push([px,py]);}seam(pts,R);}}
+   for(let k=0;k<3;k++){R();for(let j=0;j<5;j++)R();}}
   // bone litter strewn along the lanes
   segs.forEach((s,i)=>{if(i%3===0){const x=s[0]+(R()-.5)*60,y=s[1]+(R()-.5)*60;if(Math.hypot(x-b.x,y-b.y)>200)items.push([y,'bonescatter',x,y,.9+R()*.3]);}});
   items.sort((p,q)=>p[0]-q[0]);for(const it of items)stamp(it[1],it[2],it[3],it[4],R);

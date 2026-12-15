@@ -33,12 +33,12 @@ def m_dbone(ctx):
     """dark aged bone: grey-ivory to tobacco, heavy grime in the hollows, a faint grave-green cast in the dirt."""
     n = len(ctx['P']); P = ctx['P']
     g = fbm(P * .9, 4, 511); s = fbm(P * np.array([.3, .3, 2.4]), 3, 512)
-    a = mix(col('#463e33', n), col('#a99c80', n), np.clip(.2 + .8 * g, 0, 1))
+    a = mix(col('#29221a', n), col('#b09a68', n), np.clip(.15 + .85 * g, 0, 1))
     a = a * (.86 + .14 * s)[:, None]
     stain = sstep(.5, .8, fbm(P * .45 + 4, 3, 513))
     a = mix(a, col('#3b3226', n), stain * .5)
     green = sstep(.55, .85, fbm(P * .6 + 9, 3, 514))
-    a = mix(a, col('#4a5a44', n), green * .3)
+    a = mix(a, col('#3e4a30', n), green * .35)
     rid = np.abs(fbm(P * 1.4 + 20, 3, 515) - .5) * 2
     a = a * (1 - sstep(.07, .0, rid) * .55)[:, None]
     return a, spill(P, n), None
@@ -60,16 +60,16 @@ def spill(P, n):
 def m_rust(ctx):
     n = len(ctx['P']); P = ctx['P']
     g = fbm(P * 1.1, 4, 521); r = sstep(.45, .75, fbm(P * .7 + 3, 3, 522))
-    a = mix(col('#1d1d22', n), col('#5a5c66', n), np.clip(.15 + .8 * g, 0, 1))
-    a = mix(a, col('#5a2c16', n), r * .75)
+    a = mix(col('#121214', n), col('#3e3f45', n), np.clip(.15 + .8 * g, 0, 1))
+    a = mix(a, col('#3f2213', n), r * .7)
     edge = sstep(.7, .85, fbm(P * 2.2, 2, 523))
-    return mix(a, col('#8d8f98', n), edge * .25), None, None
+    return mix(a, col('#6c6e76', n), edge * .2), None, None
 
 
 def m_blade(ctx):
     n = len(ctx['P']); P = ctx['P']
     g = fbm(P * np.array([2.5, 2.5, .4]), 3, 531); r = sstep(.55, .8, fbm(P * .9, 3, 532))
-    a = mix(col('#3a3d46', n), col('#a3a7b2', n), np.clip(.2 + .8 * g, 0, 1))
+    a = mix(col('#2c2e35', n), col('#7f838d', n), np.clip(.2 + .8 * g, 0, 1))
     return mix(a, col('#4e2a18', n), r * .6), None, None
 
 
@@ -98,7 +98,7 @@ def m_leath(ctx):
 
 
 for k, f in {'dbone': m_dbone, 'rust': m_rust, 'blade': m_blade, 'rag': m_rag, 'skrobe': m_robe, 'skwood': m_wood, 'leath': m_leath,
-             'skeye': m_emit('#7dffa6', 2.6, '#101010'), 'skglow': m_emit('#53e8a0', 1.05, '#0a0a0a'),
+             'skeye': m_emit('#86ffb4', 1.9, '#101010'), 'skglow': m_emit('#53e8a0', 1.05, '#0a0a0a'),
              'skorb': m_emit('#6bffb8', 2.4, '#101010'), 'skhot': m_emit('#9affd0', 1.6, '#101010')}.items():
     MATS[k] = f
 materials.EMISSIVE.update({'skeye', 'skglow', 'skorb', 'skhot'})
@@ -106,10 +106,10 @@ GLOWS = ('skeye', 'skglow', 'skorb', 'skhot')
 
 # ------------------------------------------------------------------ units (cell layout copied from the old body atlas)
 UNITS = {
-    'm_warrior': dict(w=107, h=107, ax=53.0, ay=64.92, P=2.2, r=9, sz=17.8, sw=4.6, hz=23.2, hr=3.1, lean=0.0, hip=9.5, td=3.0, kind='warrior'),
-    'm_mage':    dict(w=106, h=106, ax=52.5, ay=63.1, P=2.2, r=8, sz=17.2, sw=5.0, hz=21.4, hr=3.5, lean=0.0, hip=8.0, td=3.4, kind='mage', staff=(7.0, 4.6)),
-    'm_archer':  dict(w=96, h=96, ax=47.5, ay=58.1, P=2.2, r=8, sz=15.2, sw=4.4, hz=20.6, hr=3.2, lean=0.5, hip=8.0, td=2.8, kind='archer'),
-    'm_runner':  dict(w=96, h=96, ax=47.5, ay=58.1, P=2.2, r=8, sz=12.4, sw=4.2, hz=16.4, hr=2.9, lean=2.2, hip=6.5, td=2.6, kind='runner'),
+    'm_warrior': dict(up=1.32, w=107, h=107, ax=53.0, ay=64.92, P=2.2, r=9, sz=17.8, sw=4.6, hz=23.2, hr=3.1, lean=0.0, hip=9.5, td=3.0, kind='warrior'),
+    'm_mage':    dict(up=1.32, w=106, h=106, ax=52.5, ay=63.1, P=2.2, r=8, sz=17.2, sw=5.0, hz=21.4, hr=3.5, lean=0.0, hip=8.0, td=3.4, kind='mage', staff=(7.0, 4.6)),
+    'm_archer':  dict(up=1.32, w=96, h=96, ax=47.5, ay=58.1, P=2.2, r=8, sz=15.2, sw=4.4, hz=20.6, hr=3.2, lean=0.5, hip=8.0, td=2.8, kind='archer'),
+    'm_runner':  dict(up=1.32, w=96, h=96, ax=47.5, ay=58.1, P=2.2, r=8, sz=12.4, sw=4.2, hz=16.4, hr=2.9, lean=2.2, hip=6.5, td=2.6, kind='runner'),
     'm_golem':   dict(w=150, h=150, ax=74.0, ay=92.0, P=2.2, r=14, kind='golem', S=1.0),
     'm_colossus': dict(w=221, h=221, ax=110.0, ay=136.5, P=2.2, r=20, kind='golem', S=1.45, spikes=1),
 }
@@ -138,7 +138,7 @@ def pose(mode, i):
     return dict(ph=0, walking=False, bob=0, swing=0, atk=i, idle=0)
 
 
-def legs(U, p, hipw=1.6, footw=1.9, stride=3.0, dleg=1.15):
+def legs(U, p, hipw=1.6, footw=1.9, stride=3.0, dleg=1.0):
     hip = U['hip']; bob = p['bob']
     for s in (1, -1):
         if p['walking']:
@@ -172,6 +172,8 @@ def torso(U, p, glow=True):
         for s in (1, -1):
             bones.rib(m, (cx - 1.0, 0, z + .3), (cx + .1, s * w * 1.12, z), (cx + td * .85, s * .55, z - 1.0), d0=.78, d1=.6, n=5)
     L(V(cx + td * .9, 0, zt + .5), V(cx + td * .82, 0, zt - 4.8), .85, .6)            # sternum
+    if not glow:
+        m.sphere((cx - .2, 0, zt - 2.4), (2.6, sw * 1.15, 3.6), 'rag')                 # dark hollow behind the ribs so each rib reads
     if glow:
         m.sphere((cx + .2, 0, zt - 2.4), (2.0, 2.0, 2.6), 'skglow')                      # soul ember inside the ribs
         m.sphere((cx + .3, 0, zt - 2.2), (1.0, 1.0, 1.2), 'skhot')
@@ -185,10 +187,10 @@ def torso(U, p, glow=True):
 
 def head(U, p, helm=False, hood=False, tilt=0.0, hmat='skrobe', hs=1.0):
     hz, hr, lean = U['hz'], U['hr'], U['lean']; bob = p['bob']
-    Hc = V(lean + .35, 0, hz + bob)
+    Hc = V(lean + .35, 0, hz + bob - hr * .35)
     m = M[0]
     L(V(lean - .7, 0, U['sz'] + p['bob'] - .2), Hc + V(-.5, 0, -hr * .8), .75, .65)      # neck vertebrae
-    s = hr * 2 / 6.6
+    s = hr * 2 / 6.6 * .74
     with m.group(tuple(Hc), rz=tilt, ry=-14):
         m.sphere((-.3 * s, 0, .4 * s), (6.2 * s, 5.6 * s, 5.7 * s), 'dbone')                # cranium
         m.sphere((1.9 * s, 0, -1.6 * s), (3.6 * s, 5.0 * s, 3.4 * s), 'dbone')           # face / cheekbones
@@ -196,12 +198,12 @@ def head(U, p, helm=False, hood=False, tilt=0.0, hmat='skrobe', hs=1.0):
         for t in (-1, 0, 1): m.box((3.5 * s, t * .9 * s, -2.75 * s), (.5 * s, .6 * s, .9 * s), 'dbone')   # teeth
         for sgn in (-1, 1):
             m.sphere((2.75 * s, sgn * 1.35 * s, -.2 * s), (2.0 * s, 1.9 * s, 1.9 * s), 'void')
-            m.sphere((3.35 * s, sgn * 1.3 * s, -.25 * s), (1.25 * s, 1.2 * s, 1.15 * s), 'skeye')
+            m.sphere((3.2 * s, sgn * 1.3 * s, -.25 * s), (.95 * s, .9 * s, .9 * s), 'skeye')
         m.box((3.55 * s, 0, -1.25 * s), (.7 * s, .7 * s, 1.1 * s), 'void')            # nose hole
         if helm:
-            m.sphere((-1.0 * s, 0, 2.2 * s), (6.0 * s, 6.3 * s, 3.4 * s), 'rust')        # rusted skull cap (face stays bare)
-            m.box((-.6 * s, 0, 1.2 * s), (6.4 * s, 6.5 * s, .6 * s), 'rust')
-            m.box((1.9 * s, 0, 2.4 * s), (2.6 * s, .7 * s, .7 * s), 'rust', rot=(0, 20, 0))   # crest ridge
+            m.sphere((-.7 * s, 0, 1.5 * s), (6.5 * s, 6.1 * s, 3.6 * s), 'rust')        # dented skullcap helm, face left bare
+            m.cyl((-.5 * s, 0, .5 * s), 3.7 * s, .35 * s, 'rust')                       # narrow brim
+            m.box((1.9 * s, 0, -.6 * s), (1.0 * s, .6 * s, 2.6 * s), 'rust')            # nasal bar
         if hood:
             m.sphere((-2.0 * s * hs, 0, 1.0 * s), (7.6 * s * hs, 8.0 * s * hs, 7.8 * s * hs), hmat)     # hood pulled back: the skull face shows
             m.box((-.3 * s, 0, 3.6 * s * hs), (5.0 * s * hs, 7.6 * s * hs, 1.2 * s), hmat)
@@ -209,7 +211,7 @@ def head(U, p, helm=False, hood=False, tilt=0.0, hmat='skrobe', hs=1.0):
     return Hc
 
 
-def arm(sh, hand, s, d=.95, elbow=(-.7, .4, -.2)):
+def arm(sh, hand, s, d=.82, elbow=(-.7, .4, -.2)):
     El = ik2(sh, hand, np.linalg.norm(np.asarray(hand) - sh) * .5 + 2.2, np.linalg.norm(np.asarray(hand) - sh) * .5 + 2.2, V(elbow[0], s * elbow[1], elbow[2]))
     L(sh, El, d, d * .75); B(El, d * 1.15)
     L(El, hand, d * .6, d * .5); L(El + V(0, s * .3, -.2), hand + V(0, s * .3, 0), d * .38, d * .32)
@@ -235,11 +237,22 @@ def rags(U, p, n=6, z0=None, z1=None, r0=2.6, mat='rag', seed=0, front=True):
 
 
 # ------------------------------------------------------------------ unit builders
+def cloak(U, p, shl, shr, z1=3.0, mat='rag', n=7, seed=5):
+    """tattered cloak hanging from the shoulders down the back, torn into strips at the hem."""
+    m = M[0]; R = random.Random(seed); sway = p['swing'] * .5
+    for i in range(n):
+        t = i / (n - 1); top = shl * (1 - t) + shr * t + V(-1.2, 0, .2)
+        y = top[1] * 1.25; ph = math.sin(p['ph'] * TAU + i * .9) * .5
+        bot = V(top[0] - 3.2 - sway - ph, y, z1 + R.uniform(-.6, 1.6))
+        seg(m, top, bot, 1.9, 1.3, mat)
+        seg(m, bot, bot + V(-.4, 0, -R.uniform(.6, 1.6)), 1.1, .25, mat)
+
+
 def warrior(U, p):
-    shl, shr, cx = torso(U, p); legs(U, p); head(U, p)
-    rags(U, p, n=7, seed=3)
+    shl, shr, cx = torso(U, p, glow=False); legs(U, p); head(U, p, helm=True)
+    rags(U, p, n=7, seed=3); cloak(U, p, shl, shr, z1=4.0)
     m = M[0]; sz = U['sz'] + p['bob']
-    m.box(tuple(shl + V(-.2, -.6, .5)), (4.0, 2.4, 1.6), 'rust', rot=(-25, 0, 0))          # left pauldron
+    m.sphere(tuple(shl + V(-.4, -.6, -.4)), (3.8, 2.4, 1.05), 'rust')                      # left pauldron: flat dented plate
     m.box(tuple(V(cx + .2, 0, U['hip'] + p['bob'] + 1.0)), (4.4, 5.6, 1.1), 'leath')         # belt
     # shield arm (left)
     sw = p['swing']
@@ -285,7 +298,7 @@ def mage(U, p):
     for k in range(3):
         for s in (1, -1):
             bones.rib(m, (cx + .4, 0, zt - k * 1.2), (cx + 1.6, s * 2.6, zt - k * 1.2 - .2), (cx + 2.6, s * .5, zt - k * 1.2 - .9), d0=.6, d1=.5, n=4)
-    m.sphere((cx + 1.3, 0, zt - 1.6), (1.8, 1.8, 2.2), 'skglow'); SPILL.append(((cx + 1.3, 0, zt - 1.6), 4.0, .5))
+    m.sphere((cx + .6, 0, zt - 1.6), (1.8, 2.6, 2.4), 'rag')                                 # dark hollow behind the ribs
     m.box((cx + 1.0, 0, sz - 8.0), (3.0, 5.4, .9), 'leath')
     shl = V(cx, -U['sw'] + .6, sz); shr = V(cx, U['sw'] - .6, sz)
     head(U, p, hood=True)
@@ -320,8 +333,8 @@ def mage(U, p):
 
 
 def archer(U, p):
-    shl, shr, cx = torso(U, p); legs(U, p, stride=2.8); head(U, p, hood=True, hmat='rag', hs=.85)
-    rags(U, p, n=6, seed=7)
+    shl, shr, cx = torso(U, p, glow=False); legs(U, p, stride=2.8); head(U, p, hood=True, hmat='rag', hs=.85)
+    rags(U, p, n=6, seed=7); cloak(U, p, shl, shr, z1=3.0, seed=9)
     m = M[0]; sz = U['sz'] + p['bob']
     m.cyl(tuple(V(cx - 2.6, 1.4, sz - 4.0)), 2.2, 7.5, 'leath', rot=(0, -20, 10))           # quiver
     for t in range(4): L(V(cx - 3.6 + t * .3, 1.0 + t * .3, sz - .5), V(cx - 4.2 + t * .3, 1.2 + t * .3, sz + 2.2), .3, .3, 'skwood')
@@ -341,7 +354,7 @@ def archer(U, p):
 
 
 def runner(U, p):
-    shl, shr, cx = torso(U, p); legs(U, p, stride=3.6, dleg=.9); head(U, p, tilt=0)
+    shl, shr, cx = torso(U, p, glow=False); legs(U, p, stride=3.6, dleg=.9); head(U, p, tilt=0)
     m = M[0]; sz = U['sz'] + p['bob']
     seg(m, shl + V(-.4, 0, .3), shr + V(-.4, 0, .3), 1.6, 1.6, 'rag')                      # ragged scarf
     for t in range(3): seg(m, V(cx - 1.6, -1 + t, sz), V(cx - 5.0 - t, -1.6 + t * 1.4, sz - 3.0 - t * .6), 1.4, .3, 'rag')
@@ -452,6 +465,14 @@ def finish(img, P):
     bl = gaussian_filter(rgb, (P * .6, P * .6, 0))
     rgb = rgb + .9 * (rgb - bl)
     rgb = np.clip(rgb, 0, 255)
+    rgb = 255 * (rgb / 255) ** 1.12                                         # deeper blacks, highlights kept
+    # moonlight rim: body pixels whose up-left neighbours are empty catch a cool edge light (painted into the sprite)
+    k = max(1, int(round(P * .7))); rim = np.zeros_like(a)
+    for j in range(1, k + 1):
+        sh = np.zeros_like(a); sh[j:, j:] = a[:-j, :-j]; rim = np.maximum(rim, (1 - sh) * (1 - (j - 1) / k))
+    rim = rim * body
+    rgb = rgb + rim[..., None] * (np.array([168, 176, 186]) - rgb * .35) * .42
+    rgb = np.clip(rgb, 0, 255)
     a2 = np.where(body, 1.0, a)
     r = max(1, int(round(P * .8))); yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
     ol = binary_dilation(body, structure=(xx * xx + yy * yy) <= r * r + .5) & ~body
@@ -461,8 +482,8 @@ def finish(img, P):
 
 def _job(args):
     name, d, c = args
-    U = UNITS[name]; P = U['P']
-    box = (-U['ax'] / P, -U['ay'] / P, U['w'], U['h'])
+    U = UNITS[name]; up = U.get('up', 1.0); P = U['P'] * up
+    box = (-U['ax'] / U['P'], -U['ay'] / U['P'], int(round(U['w'] * up)), int(round(U['h'] * up)))
     pr = cell_model(name, c)
     img = rig.render_unit(pr, d / NDIR * TAU, box, P, 2 if QUICK else 3, ao=(4 if QUICK else 8, 10.0), damage=0, seed=3)
     return name, d, c, finish(img, P)
@@ -477,7 +498,7 @@ def bake(names, pool, write=True):
     print('rendered %d cells in %.1fs' % (len(jobs), time.time() - t0), flush=True)
     sheets = {}
     for n in names:
-        U = UNITS[n]; w, h = U['w'], U['h']
+        U = UNITS[n]; up = U.get('up', 1.0); w, h = int(round(U['w'] * up)), int(round(U['h'] * up))
         A = np.zeros((h * NDIR, w * NCOL, 4), np.uint8); bb = [w, h]
         for d in range(NDIR):
             for c in range(NCOL):
@@ -494,7 +515,8 @@ def bake(names, pool, write=True):
         for n, (A, bb) in sheets.items():
             Image.fromarray(A).save(os.path.join(OUT, n + '.webp'), 'WEBP', quality=88, method=6, alpha_quality=92)
             U = UNITS[n]
-            man['units'][n] = dict(w=U['w'], h=U['h'], ax=U['ax'], ay=U['ay'], P=U['P'], r=U['r'], cols=NCOL, rows=NDIR, nf=NCOL, walk=4,
+            up = U.get('up', 1.0)
+            man['units'][n] = dict(w=int(round(U['w'] * up)), h=int(round(U['h'] * up)), ax=round(U['ax'] * up, 2), ay=round(U['ay'] * up, 2), P=round(U['P'] * up, 4), up=up, w0=U['w'], r=U['r'], cols=NCOL, rows=NDIR, nf=NCOL, walk=4,
                                    lay={'walk': [0, 6], 'idle': [6, 4], 'atk': [10, 3], 'death': [13, 4]}, bb=bb)
         man['version'] = int(time.time())
         json.dump(man, open(mp, 'w'))
@@ -517,7 +539,7 @@ def preview(out, names, pool):
     res = {(n, d, c): img for n, d, c, img in pool.map(_job, jobs, chunksize=1)}
     rows = []
     for n in names:
-        U = UNITS[n]; w, h = U['w'], U['h']
+        U = UNITS[n]; up = U.get('up', 1.0); w, h = int(round(U['w'] * up)), int(round(U['h'] * up))
         cells = [res[(n, d, c)] for d, c in PV]
         tiles = []
         for c in cells:

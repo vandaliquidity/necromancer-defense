@@ -89,8 +89,8 @@ def tile_soil(n=1024, seed=1):
     pebh = np.roll(np.roll(pebm, 1, 0), 1, 1) * 0 + pebm
     for _ in range(2): pebh = (pebh + np.roll(pebh, 1, 0) + np.roll(pebh, 1, 1) + np.roll(pebh, -1, 0) + np.roll(pebh, -1, 1)) / 5
     hh = h * 1.0 + pebh * 2.2 - crack * .35
-    a = mixc(np.tile(hexc('#211f1d'), (n, n, 1)), np.tile(hexc('#4d4842'), (n, n, 1)), np.clip(h * 1.1 + .15 * (dry - .5), 0, 1))
-    a = mixc(a, np.tile(hexc('#6e6a64'), (n, n, 1)), pebm * .8)
+    a = mixc(np.tile(hexc('#141311'), (n, n, 1)), np.tile(hexc('#3f3b36'), (n, n, 1)), np.clip(h * 1.1 + .15 * (dry - .5), 0, 1))
+    a = mixc(a, np.tile(hexc('#7a766f'), (n, n, 1)), pebm * .85)
     a = a * (1 - crack[..., None] * .75)
     grave = sstep(.6, .8, pn(n, 2.2, seed + 12)); a = mixc(a, a * np.array([.72, .74, .7]), grave * .6)            # darker grave-soil blotches
     patch = sstep(.55, .75, pn(n, 2.8, seed + 9))                       # lighter, drier dust
@@ -111,7 +111,7 @@ def tile_grass(n=1024, seed=11):
     fine = pn(n, .2, seed + 2)
     blades = .55 * blades + .1 * fine + .35 * pn(n, 1.6, seed + 6)
     bare = sstep(.58, .74, pn(n, 2.6, seed + 3))                         # bare earth showing through
-    straw = hexc('#5d5e50'); olive = hexc('#343b2b'); dead = hexc('#22241e')
+    straw = hexc('#4f5044'); olive = hexc('#2a3023'); dead = hexc('#171914')
     a = mixc(np.tile(dead, (n, n, 1)), np.tile(olive, (n, n, 1)), np.clip(blades * 1.05 - .02, 0, 1))
     a = mixc(a, np.tile(straw, (n, n, 1)), sstep(.55, .85, blades * .5 + base * .5))
     a = mixc(a, np.tile(hexc('#2e2b27'), (n, n, 1)), bare * .85)
@@ -141,14 +141,14 @@ def tile_frost(n=512, seed=31):
     rng = np.random.RandomState(seed + 2); tintc = rng.rand(7 * 7)
     t = tintc[cid]
     edge = d2 - d1
-    a = mixc(np.tile(hexc('#383e48'), (n, n, 1)), np.tile(hexc('#646d7a'), (n, n, 1)), np.clip(.3 + .6 * t + .25 * (pn(n, 1.8, seed + 3) - .5), 0, 1))
+    a = mixc(np.tile(hexc('#33373d'), (n, n, 1)), np.tile(hexc('#5e646c'), (n, n, 1)), np.clip(.3 + .6 * t + .25 * (pn(n, 1.8, seed + 3) - .5), 0, 1))
     crack = sstep(.045, .0, edge)
     bevel = sstep(0.0, .22, edge)
     d1b, d2b, _ = voronoi(n, 17, seed + 7, .9); fine = sstep(.03, .0, d2b - d1b) * .35
-    h = bevel * .7 + .15 * pn(n, 2.0, seed + 4) - crack * .5
+    h = bevel * .3 + .2 * pn(n, 2.0, seed + 4) - crack * .3
     frost = sstep(.42, .7, pn(n, 1.6, seed + 5) + .25 * crack + .2 * (1 - bevel))
-    a = a * (1 - crack[..., None] * .8) * (1 - fine[..., None])
-    a = mixc(a, np.tile(hexc('#c6d0dc'), (n, n, 1)), frost * (.55 + .4 * pn(n, .3, seed + 6)))
+    a = a * (1 - crack[..., None] * .5) * (1 - fine[..., None] * .6)
+    a = mixc(a, np.tile(hexc('#dfe8f3'), (n, n, 1)), frost * (.6 + .4 * pn(n, .3, seed + 6)))
     c = lit(a, h, k=2.0, ao=.6, amb=.6, dif=.85, tint=(.9, .96, 1.06))
     return finish(c, 1.15)
 
@@ -156,7 +156,7 @@ def tile_frost(n=512, seed=31):
 def tile_lane(n=512, seed=41):
     h = .5 * pn(n, 2.0, seed) + .35 * pn(n, 1.0, seed + 1) + .15 * pn(n, .3, seed + 2)
     peb = sstep(.935, .975, pn(n, .1, seed + 3))
-    a = mixc(np.tile(hexc('#2b2621'), (n, n, 1)), np.tile(hexc('#5d544a'), (n, n, 1)), np.clip(h * 1.2 - .05, 0, 1))
+    a = mixc(np.tile(hexc('#1c1916'), (n, n, 1)), np.tile(hexc('#4a433b'), (n, n, 1)), np.clip(h * 1.2 - .05, 0, 1))
     a = mixc(a, np.tile(hexc('#8e8a83'), (n, n, 1)), peb * .75)
     pud = sstep(.36, .3, h)                                                # rain-filled hollows
     a = mixc(a, np.tile(hexc('#1a1b1f'), (n, n, 1)) + .3 * np.tile(hexc('#3a4658'), (n, n, 1)) * pn(n, 1.8, seed + 6)[..., None], pud * .85)
@@ -173,7 +173,7 @@ def tile_flag(n=512, seed=51):
     edge = d2 - d1
     mortar = sstep(.07, .02, edge)
     bevel = sstep(.02, .2, edge)
-    a = mixc(np.tile(hexc('#2f2f2e'), (n, n, 1)), np.tile(hexc('#62615d'), (n, n, 1)), np.clip(.15 + .65 * t + .3 * (pn(n, 1.6, seed + 3) - .5), 0, 1))
+    a = mixc(np.tile(hexc('#222221'), (n, n, 1)), np.tile(hexc('#585751'), (n, n, 1)), np.clip(.15 + .65 * t + .3 * (pn(n, 1.6, seed + 3) - .5), 0, 1))
     warm = sstep(.5, .8, pn(n, 2.4, seed + 4)); a = mixc(a, a * np.array([1.15, 1.0, .85]), warm * .7)
     d1b, d2b, _ = voronoi(n, 19, seed + 9, .9); crk = sstep(.025, .0, d2b - d1b) * sstep(.5, .7, pn(n, 1.8, seed + 8))
     a = a * (1 - crk[..., None] * .7)
