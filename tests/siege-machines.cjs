@@ -14,7 +14,7 @@ const {chromium}=require('playwright');
    check(towers.length===6&&gate.maxHp===30000,'Stronghold has six towers and a substantially tougher gate');
    const approach={x:gate.x-gate.size*T/2-35,y:gate.y};
    check(towers.filter(z=>dist(z.x,z.y,approach.x,approach.y)<z.weaponRange).length>=2,'At least two defensive towers cover the main gate approach');
-   check(zombies.filter(z=>z.fortressGuard).length===18,'The fortress garrison has dedicated strengthened defenders');
+   check(zombies.filter(z=>z.fortressGuard).length===54&&zombies.filter(z=>z.fortressGuard&&z.post).length===54&&zombies.filter(z=>z.fortressGuard).every(z=>z.maxHp>z.def.hp*1.5),'The fortress garrison (42 posted defenders plus the 12-strong standard guard) has dedicated strengthened defenders');
    check(zombies.filter(z=>z.siegeStructure).every(z=>{
     for(let y=z.ty;y<z.ty+z.size;y++)for(let x=z.tx;x<z.tx+z.size;x++)if(bAt[I(x,y)]?.siegeEnemy!==z)return false;return true;
    }),'Layered defences have distinct collision footprints');

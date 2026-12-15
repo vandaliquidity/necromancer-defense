@@ -303,6 +303,38 @@
     const [nx,ny]=[[-1,0],[0,-1],[1,0],[0,1]][G.siege.layout?.turn||0],gate=G.siege.gate;
     return {x:gate.x+nx*distance-ny*offset,y:gate.y+ny*distance+nx*offset,nx,ny};
   }
+  // v5.8.15 fortress garrison. Defenders stand in clusters that man the gate, towers and wall faces (tile coordinates in the
+  // unrotated Red Gate frame; the layout transform moves them with the fortress). Before this the 24 defenders sat on a loose
+  // 5x5 lattice three tiles apart, seven or more tiles behind the wall, so nobody was in reach of anything attacking the wall.
+  const TOWER_SITES=[[126,56],[126,70],[142,56],[142,70],[134,60],[134,68]];
+  const WALL_POSTS=[[131,53.5],[140,53.5],[131,76],[140,76]];
+  const GATE_FLANKS=[[125.5,59.5],[125.5,68.5]];
+  function garrisonPlan(m,mission=0) {
+    const melee=m.mix.filter(t=>t!=='spitter'),pickMelee=k=>k%2===0?'fatTank':(melee[k%Math.max(1,melee.length)]||'fatTank');
+    const plan=[],add=(post,x,y,types)=>types.forEach((type,k)=>plan.push({post,x,y,type,k,n:types.length}));
+    // Gate court: heavy infantry that sortie through the gate when the attackers close in.
+    const extra=Math.min(8,mission*2);
+    add('gate',128,63.5,Array.from({length:8+extra},(_,k)=>pickMelee(k)));
+    // Every tower has a spitter on its inner face and a bodyguard.
+    // They stand on the wall side of the tower: a spitter reaches 4.5 tiles, so it has to be at the wall to hit anyone outside it.
+    for(const [tx,ty] of TOWER_SITES){const dx=Math.sign(tx+1-137)*2.2,dy=Math.sign(ty+1-64)*2.2;add('tower',tx+1+dx,ty+1+dy,['spitter',pickMelee(tx+ty)]);}
+    // Wall posts: two spitters and a shield-bearer behind each stretch of the north and south wall, a pair on each side of the gate.
+    for(const [x,y] of WALL_POSTS)add('wall',x,y,['spitter','spitter',pickMelee(x+y)]);
+    for(const [x,y] of GATE_FLANKS)add('wall',x,y,['spitter',pickMelee(x+y)]);
+    // Keep: close guard around the throne, the crypt and the battery.
+    add('keep',135,64,['spitter','spitter',pickMelee(1)]);
+    add('keep',141,67,[pickMelee(3),'spitter',pickMelee(4)]);
+    return plan;
+  }
+  function placeFortressDefenders(m) {
+    const placed=[];
+    for(const p of garrisonPlan(m,G.siege.mission)){
+      const a=p.k*2.39996,rad=p.n<=2?14:20+Math.sqrt(p.k)*15;
+      const z=guard(p.type,p.x*T+Math.cos(a)*rad,p.y*T+Math.sin(a)*rad);
+      if(!z)continue;fortifyGuard(z);z.homeX=z.x;z.homeY=z.y;z.post=p.post;placed.push(z);
+    }
+    return placed;
+  }
   function makeBattlefield() {
     const s=G.siege, m=mission();
     // Two wall flanks and one large gate make genuinely different breach approaches.
@@ -325,7 +357,7 @@
       const max=2200+tier*1700, w={tx,ty,x:(tx+1)*T,y:(ty+1)*T,amt:max,max,rich:tier>=3,tier,soulRate:.22+tier*.10};
       G.wells.push(w);
     });
-    for(let k=0;k<24;k++)fortifyGuard(guard(k%4===0?'spitter':k%3===0?'fatTank':m.mix[k%m.mix.length],(129+k%5*3)*T,(58+Math.floor(k/5)*3)*T));
+    placeFortressDefenders(m);
     for(let k=0;k<3;k++){const scout=guard('hound',(80+k)*T,42*T,80*T,42*T,'patrol');if(scout)scout.patrolIndex=k%2;}
     placeLandmarkCamps();
     // Revealed starting well; the rest are discovered by your army and scouts.
@@ -351,7 +383,7 @@
     if(s.general?.alive){const z=s.general,ratio=clamp(z.hp/z.maxHp,0,1);z.maxHp=22000;z.hp=z.maxHp*ratio;z.dmg=145;z.armor=22;z.spd=78;z.butcher=true;z.cleaveClock=4;z.chargeClock=6;}
     if(!s.won)for(let k=0;k<12;k++){
       const a=k/12*Math.PI*2,p=freePoint(s.standard.x+Math.cos(a)*130,s.standard.y+Math.sin(a)*130);
-      const z=p&&fortifyGuard(guard(k%3===0?'spitter':'fatTank',p.x,p.y,p.x,p.y));if(z)z.standardGuard=true;
+      const z=p&&fortifyGuard(guard(k%3===0?'spitter':'fatTank',p.x,p.y,p.x,p.y));if(z){z.standardGuard=true;z.post='standard';}
     }
     s.combatVersion=1;
   }
@@ -784,7 +816,7 @@
   };
 
   // Ground armies share immutable routes; each soldier only keeps its own cursor.
-  for(const k of ['navRoute','navCursor','navGoal','navTopology','navTimer','navStill','navLOS','navLosClock','routeIssue','siegeCache'])SKIPK.add(k);
+  for(const k of ['navRoute','navCursor','navGoal','navTopology','navTimer','navStill','navLOS','navLosClock','routeIssue','siegeCache','skip','stuckT','post_'])SKIPK.add(k);
   old.uMove=uMove;
   uMove=function(u,x,y,dt) {
     if(!liveSiege()||(u.kind!=='z'&&(u.wallLevel||rampAtTile(tileAt(u.x,u.y))||wallAtTile(tileAt(x,y)))))return old.uMove(u,x,y,dt);
@@ -824,11 +856,47 @@
   uAttack=function(u,z,dt) {
     if(liveSiege()&&z.siegeStructure) {
       const d=rectDist(u.x,u.y,z),range=effRange(u)+u.r;
-      if(d>range){const p=approach(z,u,u.r+12);uMove(u,p.x,p.y,dt);return;}
-      const radius=z.r;z.r=Math.max(0,dist(u.x,u.y,z.x,z.y)-d);
+      // Melee troops used to stop 21-25px from the wall (approach margin r+12, arrival slack 5px) while their reach is only
+      // ~23px, so whole blocks of infantry stood against a wall and never swung. Close to well inside reach, and allow a
+      // small tolerance so a unit pinned by the crowd still strikes.
+      if(d>range+8){
+        const p=approach(z,u,Math.max(u.r*.5,Math.min(u.r+12,range-14)));uMove(u,p.x,p.y,dt);
+        // Boxed in by comrades at a crowded gate or wall face: shelve this segment so the unit works along to the next one.
+        if(Math.hypot(u.vx||0,u.vy||0)<4&&u.order.type!=='attack'&&!u.host){
+          u.stuckT=(u.stuckT||0)+dt;
+          if(u.stuckT>1.2){u.stuckT=0;(u.skip||=new Map()).set(z,G.time+5);u.cur=null;u.acqT=0;}
+        }else u.stuckT=0;
+        return;
+      }
+      u.stuckT=0;
+      const radius=z.r;z.r=Math.max(0,dist(u.x,u.y,z.x,z.y)-d+Math.max(0,d-range));
       try{return old.uAttack(u,z,dt);}finally{z.r=radius;}
     }
+    if(liveSiege()&&!z.siegeStructure&&u.utype!=='hero'){
+      // A target that cannot be walked to (behind a wall, no route) must not freeze the unit: shelve it and pick another.
+      const reach=effRange(u)+u.r+z.r,far=dist(u.x,u.y,z.x,z.y)>reach+6;
+      old.uAttack(u,z,dt);
+      if(far&&Math.hypot(u.vx||0,u.vy||0)<4&&!u.host){
+        u.stuckT=(u.stuckT||0)+dt;
+        if(u.stuckT>1){
+          // Shelve the target and everything standing around it: a whole group behind the same wall is just as unreachable.
+          u.stuckT=0;const skip=(u.skip||=new Map());skip.set(z,G.time+6);
+          hashQuery(zh,z.x,z.y,60,e=>{if(e.alive&&!e.siegeStructure&&dist(e.x,e.y,u.x,u.y)>effRange(u)+u.r+e.r+6)skip.set(e,G.time+4);});
+          if(skip.size>16)for(const [k,t] of skip)if(t<G.time)skip.delete(k);
+          u.cur=null;u.acqT=0;u.path=null;u.navRoute=null;u.navGoal=null;
+        }
+      }else u.stuckT=0;
+      return;
+    }
     return old.uAttack(u,z,dt);
+  };
+  // Targets shelved by uAttack above are skipped when acquiring, so the unit moves on to the next enemy in reach.
+  old.acquire=acquire;
+  acquire=function(u,r) {
+    if(!liveSiege()||!u.skip||!u.skip.size)return old.acquire(u,r);
+    const now=G.time;if(u.cur&&u.skip.get(u.cur)>now)u.cur=null;
+    u.acqT-=1;if(u.cur&&u.cur.alive&&!u.cur.hidden&&dist(u.x,u.y,u.cur.x,u.cur.y)-u.cur.r<r&&u.acqT>0)return u.cur;
+    u.acqT=8;const reach=effRange(u)+u.r+6;u.cur=nearestZ(u.x,u.y,r,z=>!(u.skip.get(z)>now)||dist(u.x,u.y,z.x,z.y)-z.r<reach);return u.cur;
   };
   old.issueOrder=issueOrder;
   issueOrder=function(list,type,x,y,target) {
@@ -1057,6 +1125,17 @@
     }
     if(s.breached&&pressure>0)s.lastAction='Falling back to the inner defensive line';
   }
+  // The walled enclosure of the stronghold, in world pixels (unrotated frame: tiles 122-148 x 50-80, moved with the layout).
+  function fortRect() {
+    const l=G.siege.layout||{},tr=(x,y)=>{let rx=x-135*T,ry=y-65*T;for(let i=0;i<(l.turn||0);i++)[rx,ry]=[-ry,rx];return{x:(135+(l.dx||0))*T+rx,y:(65+(l.dy||0))*T+ry};};
+    const a=tr(122*T,50*T),b=tr(148*T,80*T);return{x0:Math.min(a.x,b.x),x1:Math.max(a.x,b.x),y0:Math.min(a.y,b.y),y1:Math.max(a.y,b.y)};
+  }
+  // Open standing room around the throne for fallback and reinforcement troops (the throne itself is solid, so a home
+  // inside it left them jammed against the building with no route).
+  function musterPoint(k) {
+    const h=G.siege.heart,rad=h.size*T/2+60+(k%3)*26,a=1.2+k*2.39996;
+    return freePoint(h.x+Math.cos(a)*rad,h.y+Math.sin(a)*rad,k)||{x:h.x,y:h.y+h.size*T/2+70};
+  }
   function enemyMove(z,p,dt) {
     // Reuse the army path cache without giving the enemy player-only orders or abilities.
     const gate=G.siege.gate,speed=z.speed,spd=z.spd*(z.slowT>0?1-z.slow:1);
@@ -1070,8 +1149,10 @@
         z.x=nx;z.y=ny;z.face=Math.atan2(q.y-y,q.x-x);z.vx=(z.x-x)/dt;z.vy=(z.y-y)/dt;z.anim+=dt*spd*.07;
         if(d<=step+2)z.gateTransit=null;return;
       }
-      if(side(z)*side(p)<0){
-        const direction=side(z)>0?1:-1,entry={x:gate.x+n.nx*(gate.size*T/2+z.r+16)*direction,y:gate.y+n.ny*(gate.size*T/2+z.r+16)*direction};
+      const rect=fortRect(),inside=q=>q.x>rect.x0&&q.x<rect.x1&&q.y>rect.y0&&q.y<rect.y1;
+      // Use the walled enclosure, not the gate's plane: a target outside the north or south wall is reached through the gate too.
+      if(inside(z)!==inside(p)){
+        const direction=inside(z)?-1:1,entry={x:gate.x+n.nx*(gate.size*T/2+z.r+16)*direction,y:gate.y+n.ny*(gate.size*T/2+z.r+16)*direction};
         if(dist(z.x,z.y,entry.x,entry.y)<22){z.gateTransit={x:gate.x-(entry.x-gate.x),y:gate.y-(entry.y-gate.y)};return;}
         p=entry;
       }
@@ -1108,6 +1189,13 @@
     if(d>reach){z.combatState=t.engine?'Hunting a siege machine':'Intercepting the attackers';enemyMove(z,t,dt);}
     else if(z.cd<=0){z.combatState='Fighting at the standard';z.cd=1.5;hostileShot(z,t);z.atkAnim=.25;}
   }
+  function nearestReachableU(z,r) {
+    if(!z.skip||!z.skip.size)return nearestU(z.x,z.y,r);
+    let best=null,bd=1e18;
+    const reach=z.def.ranged?z.def.ranged.range*T:z.r+8;
+    hashQuery(uh,z.x,z.y,r+20,u=>{if(u.dead)return;const d=dist(z.x,z.y,u.x,u.y)-u.r;if(z.skip.get(u)>G.time&&d>reach)return;if(d<=r&&d<bd){bd=d;best=u;}});
+    return best;
+  }
   function hostileShot(z,target) {
     if(!target||target.dead||target.alive===false)return;
     if(target.wallLevel&&!z.def.ranged&&!z.siegeGeneral&&!z.siegeStructure)target=wallAtTile(tileAt(target.x,target.y))||target;
@@ -1135,7 +1223,7 @@
     }
     z.orderClock=(z.orderClock||0)-dt;
     if(z.butcher){butcherTick(z,dt);return;}
-    if(z.orderClock<=0){z.orderClock=.3+Math.random()*.15;z.siegeTarget=nearestU(z.x,z.y,z.siegeGeneral?360:z.encampmentId?360:230);}
+    if(z.orderClock<=0){z.orderClock=.3+Math.random()*.15;z.siegeTarget=nearestReachableU(z,z.siegeGeneral?360:z.encampmentId?360:z.post?(z.def.ranged?300:340):230);}
     if(z.siegeTarget?.dead)z.siegeTarget=null;
     if(z.siegeGeneral){
       const t=z.siegeTarget;
@@ -1154,10 +1242,23 @@
       }else{z.task='guard';z.caravanId=null;}
     }
     const t=z.siegeTarget;
-    if(t&&(z.task==='raid'||dist(t.x,t.y,z.homeX,z.homeY)<(z.encampmentId?600:390))){
+    // Posted defenders stay near their post (the gate court sorties furthest) but always return fire at anything in weapon range.
+    const leash=z.encampmentId?600:z.post==='gate'?560:z.post==='keep'?480:z.post?360:390;
+    if(t&&(z.task==='raid'||dist(t.x,t.y,z.homeX,z.homeY)<leash||dist(z.x,z.y,t.x,t.y)<=(z.def.ranged?z.def.ranged.range*T:z.r+t.r+8))){
       const range=z.def.ranged?z.def.ranged.range*T:z.r+t.r+8;
-      if(dist(z.x,z.y,t.x,t.y)<=range){if(z.cd<=0){z.cd=z.def.cd||1.1;hostileShot(z,t);}return;}
-      enemyMove(z,t,dt);return;
+      if(dist(z.x,z.y,t.x,t.y)<=range){z.stuckT=0;if(z.cd<=0){z.cd=z.def.cd||1.1;z.atkAnim=.25;hostileShot(z,t);}return;}
+      enemyMove(z,t,dt);
+      // No route to the target (walls, closed gate on the far side): shelve it for a few seconds instead of freezing in place.
+      if(Math.hypot(z.vx||0,z.vy||0)<4&&!z.gateTransit){
+        z.stuckT=(z.stuckT||0)+dt;
+        if(z.stuckT>1){
+          z.stuckT=0;const skip=(z.skip||=new Map());skip.set(t,G.time+6);
+          hashQuery(uh,t.x,t.y,60,e=>{if(!e.dead&&dist(e.x,e.y,z.x,z.y)>(z.def.ranged?z.def.ranged.range*T:z.r+e.r+8))skip.set(e,G.time+4);});
+          if(skip.size>16)for(const [k,e] of skip)if(e<G.time)skip.delete(k);
+          z.siegeTarget=null;z.orderClock=0;
+        }
+      }else z.stuckT=0;
+      return;
     }
     if(z.task==='raid'&&z.raidTarget){
       const rt=z.raidTarget,b=buildings.find(b=>b.alive&&dist(b.x,b.y,rt.x,rt.y)<70);
@@ -1181,6 +1282,11 @@
       if(attacker){G.siege.alertTarget=attacker;G.siege.alertUntil=G.time+14;if(G.siege.general?.alive)G.siege.general.orderClock=0;}
     }
     if(liveSiege()&&z.siegeStructure&&!z.encampmentId&&!by?.engine)amount*=['crypt','battery'].includes(z.siegeStructure)?.65:.25;
+    if(liveSiege()&&amount>0&&z.alive&&!z.encampmentId&&(z.siegeStructure||z.fortressGuard)&&G.time>=(G.siege.alertAt||0)){
+      // The garrison answers whoever is hitting its walls: posts within ~17 tiles of the victim turn on the attacker.
+      const attacker=by&&!by.dead&&by.utype?by:src==='hero'&&!G.hero.dead?G.hero:null;
+      if(attacker){G.siege.alertAt=G.time+.6;for(const e of zombies)if(e.alive&&e.post&&e!==z&&(!e.siegeTarget||e.siegeTarget.dead)&&dist(e.x,e.y,z.x,z.y)<560&&!(e.skip&&e.skip.get(attacker)>G.time)){e.siegeTarget=attacker;e.orderClock=.8;}}
+    }
     if(liveSiege()&&z.encampmentId&&z.alive){
       const camp=G.siege.encampments?.find(c=>c.id===z.encampmentId);
       if(camp){camp.alertUntil=G.time+12;const attacker=by&&!by.dead?by:src==='hero'?G.hero:null;
@@ -1204,9 +1310,9 @@
         if(z.siegeStructure==='gate'||z.siegeStructure==='wall'){
           if(!s.breached){
             s.breached=true;s.sortie=0;
-            for(const e of zombies)if(e.alive&&e.fortressGuard&&e.task==='guard'){e.homeX=s.heart.x;e.homeY=s.heart.y+rand(-100,100);}
+            let mk=0;for(const e of zombies)if(e.alive&&e.fortressGuard&&e.task==='guard'&&e.post!=='tower'){const mp=musterPoint(mk++);e.homeX=mp.x;e.homeY=mp.y;}
             const count=Math.min(mission().style==='king'?18:8,s.reserve);
-            for(let k=0;k<count;k++){if(fortifyGuard(guard(mission().mix[k%mission().mix.length],s.heart.x-100+(k%5)*25,s.heart.y+100,s.heart.x,s.heart.y)))s.reserve--;}
+            for(let k=0;k<count;k++){const mp=musterPoint(k+20),z=fortifyGuard(guard(mission().mix[k%mission().mix.length],mp.x,mp.y,mp.x,mp.y));if(z){z.post='keep';s.reserve--;}}
             notify('A breach is open. The enemy is forming an inner defensive line.');
           }
           const credited=z.lastBy?.commander||z.lastBy;
@@ -1246,7 +1352,7 @@
     if(s.think<=0){s.think=3.2;enemyThink();}
     if(s.engaged&&s.reinforce<=0){
       s.reinforce=mission().style==='resurrector'?10:14;
-      if(s.crypt?.alive&&s.reserve>0&&activeEnemies()<LIMITS.enemies){for(let k=0;k<6&&s.reserve>0;k++){if(fortifyGuard(guard(mission().mix[k%mission().mix.length],s.crypt.x-100+k*25,s.crypt.y+70,s.heart.x,s.heart.y)))s.reserve--;}}
+      if(s.crypt?.alive&&s.reserve>0&&activeEnemies()<LIMITS.enemies){for(let k=0;k<6&&s.reserve>0;k++){const mp=musterPoint(k+10),z=fortifyGuard(guard(mission().mix[k%mission().mix.length],s.crypt.x-100+k*25,s.crypt.y+70,mp.x,mp.y));if(z){z.post='keep';s.reserve--;}}}
     }
     uiClock-=dt;if(uiClock<=0){uiClock=.25;refreshUI();}
   };

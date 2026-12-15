@@ -14,7 +14,7 @@ const {chromium}=require('playwright');
    check(G.siege.encampments.every(c=>c.pending.length+zombies.filter(z=>z.alive&&!z.siegeStructure&&z.encampmentId===c.id).length===c.total),'Every encounter retains its full larger garrison');
    check(G.siege.encampments.filter(c=>c.well!==undefined).map(c=>c.total).join(',')==='8,16,16,26,26,36,36','Wells scale from eight to thirty-six guards');
    check(zombies.filter(z=>z.siegeStructure==='outpost').length===11&&zombies.filter(z=>z.siegeStructure==='palisade').length===22,'Every site has an armed outpost and two palisades');
-   check(count()<60,'Distant garrisons do not consume active simulation slots at deployment');
+   check(zombies.filter(z=>z.alive&&!z.siegeStructure&&!z.fortressGuard).length<40,'Distant garrisons do not consume active simulation slots at deployment (camps and scouts only; the stronghold garrison is counted separately)');
    const sleeping=G.siege.encampments.find(c=>c.id==='landmark:3');
    G.hero.x=sleeping.x;G.hero.y=sleeping.y;tick();
    const sleeper=zombies.find(z=>z.alive&&!z.siegeStructure&&z.encampmentId===sleeping.id);
