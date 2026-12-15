@@ -66,7 +66,14 @@ globalThis.Soulmark.hero=function(g,h,t,low){
  g.save()
  try{
  g.translate(h.x,h.y)
- const level=h.level||1,rad=h.r+10+(h.castT>0?5:0)
+ const level=h.level||1,rad=h.r+10+(h.castT>0?5:0),tier=level>=15?3:level>=10?2:level>=5?1:0
+ // Violet ground sigil on the foot pivot, wider than the green selection ring; gains rings at Lv5/10/15.
+ {const rr=h.r+15+tier*3,fy=h.r*.4,spin=low?0:t*.6
+  g.lineCap='round';g.setLineDash([7,5+tier]);g.lineDashOffset=-spin*18
+  g.strokeStyle='rgba(205,120,255,'+(.72+.08*tier)+')';g.lineWidth=1.9
+  g.beginPath();g.ellipse(0,fy,rr,rr*.56,0,0,7);g.stroke()
+  if(tier>=2){g.setLineDash([3,6]);g.strokeStyle=tier>=3?'rgba(255,224,156,.7)':'rgba(197,153,255,.55)';g.beginPath();g.ellipse(0,fy,rr+6,(rr+6)*.56,0,0,7);g.stroke()}
+  g.setLineDash([])}
  for(let i=0;i<3;i++){
   const a=(low?0:t*1.5)+i*Math.PI*2/3
   const x=Math.cos(a)*rad,y=Math.sin(a)*rad*.56
