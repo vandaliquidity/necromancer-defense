@@ -308,7 +308,7 @@ def shade(G, prims, variant=None, seed=0):
     hemi = .5 + .5 * Nw[:, 2]
     light = (AMB_SKY[None] * hemi[:, None] + AMB_GND[None] * (1 - hemi)[:, None]) * (ao ** 1.3)[:, None] * 1.4
     light = light + KEY[None] * (sun * (.55 + .45 * ao))[:, None]
-    for d, c in RIMS:
+    for d, c in variant.get('rims', RIMS):
         light = light + c[None] * (np.clip(Nw @ d, 0, 1) ** 2.2 * (.4 + .6 * ao))[:, None]
     tint = variant.get('tint')
     col_ = rgb * light + emit

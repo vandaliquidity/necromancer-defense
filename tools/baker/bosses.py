@@ -652,6 +652,7 @@ BOSSES = {
 }
 
 
+RENDER = {'leviathan': leviathan2.RENDER}   # neutral rims + cleaner AO for the Leviathan only
 ART = {'leviathan': 2}   # baked model carries its own horns/eyes (soulmark.js reads boss.leviathan.art)
 
 

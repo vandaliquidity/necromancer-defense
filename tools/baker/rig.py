@@ -219,12 +219,13 @@ def box_for(b, P, pad=3):
     return (x0 - pad / P, y0 - pad / P, W, H)
 
 
-def render_unit(prims, heading, box, P, SS=3, ao=(8, 12.0), damage=0.0, seed=0, tint=None):
+def render_unit(prims, heading, box, P, SS=3, ao=(8, 12.0), damage=0.0, seed=0, tint=None, extra=None):
     rt, T = rotated(prims, heading)
     flags = [(1 if p.visible else 0) | (2 if p.shadow else 0) for p in rt]
     G = trace(rt, box, P, SS, ao=ao, flags=flags, tex=[T] * len(rt))
     v = {'damage': damage}
     if tint is not None: v['tint'] = tint
+    if extra: v.update(extra)
     return downsample(shade(G, rt, v, seed=seed), SS)
 
 

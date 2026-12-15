@@ -59,8 +59,9 @@ def _boss_job(a):
     import bosses
     walk = WALK
     prims = bosses.build(name, col / walk, 0, stage).prims if col < walk else bosses.build(name, 0, 1, stage).prims
-    return rig.render_unit(prims, d / NDIR * math.tau, box, P, 3, ao=(5 if QUICK else 9, 12.0),
-                           damage=(0, .45, .9)[stage], seed=stage, tint=BRIGHT)
+    kw = getattr(bosses, 'RENDER', {}).get(name, {})     # per-boss lighting/AO overrides (Leviathan: neutral steel, cleaner AO)
+    return rig.render_unit(prims, d / NDIR * math.tau, box, P, 3, ao=kw.get('ao', (5 if QUICK else 9, 12.0)),
+                           damage=(0, .45, .9)[stage], seed=stage, tint=kw.get('tint', BRIGHT), extra=kw.get('extra'))
 
 
 def _ruin_prims(name, fr):
@@ -75,7 +76,9 @@ def _ruin_prims(name, fr):
 
 def _ruin_job(a):
     name, d, fr, box, P = a
-    return rig.render_unit(_ruin_prims(name, fr), d / 8 * math.tau, box, P, 3, ao=(5 if QUICK else 9, 12.0), damage=1.0, seed=9, tint=BRIGHT)
+    import bosses
+    kw = getattr(bosses, 'RENDER', {}).get(name, {})
+    return rig.render_unit(_ruin_prims(name, fr), d / 8 * math.tau, box, P, 3, ao=kw.get('ao', (5 if QUICK else 9, 12.0)), damage=1.0, seed=9, tint=kw.get('tint', BRIGHT), extra=kw.get('extra_ruin', kw.get('extra')))
 
 
 def bake_boss(name, pool):

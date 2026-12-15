@@ -19,34 +19,46 @@ from materials import MATS, m_emit, fbm, mix, col
 TAU = math.tau
 
 
-def _gun(ctx, dark, mid, edge, seed, fall=False):
-    """near-black blue-grey gunmetal (reference mean ~(46,47,50), p90 ~(103,106,112)) with sparse silver edge glints."""
-    n = len(ctx['P']); P = ctx['P']; g = fbm(P * .35, 3, seed); e = fbm(P * np.array([.9, .9, .3]), 2, seed + 1)
-    base = mix(col(dark, n), col(mid, n), np.clip(.15 + .75 * g + .3 * (e - .5), 0, 1))
-    glint = np.clip((fbm(P * .55, 2, seed + 2) - .6) * 4, 0, 1)[:, None] * (.35 if fall else .6)
-    return mix(base, col(edge, n), glint), None, None
+def _gun(ctx, dark, mid, seed, rough=.12):
+    """smooth deep gunmetal: near-neutral dark grey (target in game ~RGB 46,47,50) shaded with broad low-frequency gradients only.
+    No high-frequency noise or glints: plate highlights come from the neutral silver rim light in RENDER (below)."""
+    n = len(ctx['P']); P = ctx['P']
+    g = fbm(P * .05, 2, seed)                     # broad plate-to-plate tone drift, wavelength ~20 px
+    t = np.clip(.5 + (g - .5) * 1.6 + rough * (fbm(P * np.array([.03, .03, .12]), 1, seed + 3) - .5), 0, 1)
+    return mix(col(dark, n), col(mid, n), t), None, None
 
 
-def m_lsteel(ctx): return _gun(ctx, '#080a0d', '#2d3138', '#a7adb6', 501)
-def m_lfin(ctx): return _gun(ctx, '#080a0d', '#32373f', '#8e949d', 504)
-def m_lsteel_f(ctx): return _gun(ctx, '#08090a', '#25272a', '#6c6f73', 511, True)      # fallen: grey, desaturated, no ember
-def m_lfin_f(ctx): return _gun(ctx, '#070809', '#222426', '#5f6165', 514, True)
+def m_lsteel(ctx): return _gun(ctx, '#0e0f11', '#232427', 501)
+def m_lfin(ctx): return _gun(ctx, '#0c0d0f', '#202124', 504)
+def m_lsteel_f(ctx): return _gun(ctx, '#101011', '#212122', 511)                  # fallen: grey, desaturated, no ember
+def m_lfin_f(ctx): return _gun(ctx, '#0e0e0f', '#1d1d1e', 514)
 
 
 def m_lskull(ctx):
-    n = len(ctx['P']); g = fbm(ctx['P'] * .4, 4, 503)
-    return mix(col('#3f3d3b', n), col('#968f83', n), np.clip(.2 + .9 * g, 0, 1)), None, None
+    """aged, dark bone-grey (the painting's skull is a worn grey-brown, not white)."""
+    n = len(ctx['P']); g = fbm(ctx['P'] * .12, 3, 503)
+    return mix(col('#1f1b18', n), col('#4e473e', n), np.clip(.25 + .8 * g, 0, 1)), None, None
 
 
 def m_lskull_f(ctx):
-    n = len(ctx['P']); g = fbm(ctx['P'] * .4, 4, 513)
-    return mix(col('#2e2e2e', n), col('#77746f', n), np.clip(.2 + .9 * g, 0, 1)), None, None
+    n = len(ctx['P']); g = fbm(ctx['P'] * .12, 3, 513)
+    return mix(col('#171616', n), col('#3e3b37', n), np.clip(.25 + .8 * g, 0, 1)), None, None
+
+
+# Leviathan-only lighting for the baker: keeps the ember back-rim, swaps the violet/blue arcane rim for a neutral silver one,
+# and uses more AO rays so the steel is clean instead of speckled.
+def _n(v): v = np.array(v, float); return v / np.linalg.norm(v)
+RENDER = dict(
+    ao=(22, 12.0), tint=(1.24, 1.24, 1.24),
+    extra=dict(rims=[(_n((.9, -1.0, .45)), np.array([1.0, .52, .26]) * .4),
+                     (_n((-1.0, -.8, .5)), np.array([.82, .85, .9]) * .85),
+                     (_n((0.0, 1.0, .25)), np.array([.6, .62, .65]) * .1)]))
 
 
 for k, f in {'lsteel': m_lsteel, 'lfin': m_lfin, 'lsteel_f': m_lsteel_f, 'lfin_f': m_lfin_f, 'lskull': m_lskull, 'lskull_f': m_lskull_f,
              'lember': m_emit('#ff6a12', 2.1), 'leye': m_emit('#ff9a2a', 3.2), 'lemberdim': m_emit('#7a3a10', .35),
-             'lrib': lambda c: materials.m_bone(c, '#eadfc4', '#8c7c5e'), 'lhorn': lambda c: materials.m_bone(c, '#b8af9d', '#5a5247'),
-             'lrib_f': lambda c: materials.m_bone(c, '#8d8a80', '#4a473f'), 'lhorn_f': lambda c: materials.m_bone(c, '#8a867c', '#44413a')}.items():
+             'lrib': lambda c: materials.m_bone(c, '#cdc2a8', '#74664e'), 'lhorn': lambda c: materials.m_bone(c, '#6c665b', '#34302a'),
+             'lrib_f': lambda c: materials.m_bone(c, '#6f6c63', '#37342e'), 'lhorn_f': lambda c: materials.m_bone(c, '#58554e', '#2c2a26')}.items():
     MATS[k] = f
 
 
@@ -217,7 +229,7 @@ def preview(path, heads=(0, 8, 16, 24)):
     ms = [(nm, b().scale(disp)) for nm, b in builds]
     bb = rig.bounds_for([(mm.prims, math.radians(h * 360 / 32)) for _, mm in ms for h in heads]); box = rig.box_for(bb, Pv)
     for nm, mm in ms:
-        row = [rig.render_unit(mm.prims, h / 32 * TAU, box, Pv, 3, ao=(5, 12.0), damage=(0, .45, .9, 1.0)[['h0', 'h1', 'h2', 'ruin0'].index(nm)], seed=1, tint=(1.26, 1.22, 1.2)) for h in heads]
+        row = [rig.render_unit(mm.prims, h / 32 * TAU, box, Pv, 3, ao=RENDER['ao'], damage=(0, .45, .9, 1.0)[['h0', 'h1', 'h2', 'ruin0'].index(nm)], seed=1, tint=RENDER['tint'], extra=RENDER['extra']) for h in heads]
         rows.append(np.concatenate(row, axis=1))
     S = np.concatenate(rows, axis=0)
     bg = np.zeros(S.shape[:2] + (3,), np.uint8); bg[:] = (22, 20, 24)

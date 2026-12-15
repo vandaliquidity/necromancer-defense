@@ -179,7 +179,7 @@
 "leviathan": {
 "P": 0.55,
 "art": 2,
-"ax": 92.32,
+"ax": 91.32,
 "ay": 120.09,
 "cols": 7,
 "dirs": 32,
@@ -211,14 +211,14 @@
 "cols": 3,
 "dirs": 8,
 "file": "leviathan_ruin.webp",
-"h": 206,
+"h": 205,
 "nc": 3,
 "w": 195
 },
 "stages": 3,
 "stride": 89.6,
 "top": 216.5,
-"w": 198,
+"w": 197,
 "walk": 6
 },
 "plagueMother": {

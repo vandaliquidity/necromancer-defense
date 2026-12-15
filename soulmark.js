@@ -41,17 +41,32 @@ function paint(g,z,x,y,r,face,sc,t,heave,low){
    g.fillStyle=col;g.beginPath();g.arc(...center,nat?6.5:5,0,Math.PI*2);g.fill()
  }
  if(!ally)return
- // v5.8.15 mint tail smoke: a handful of soft discs drifting off the tail along the baked tail curve (same wave as the model).
- // Cheap: 7 wisps (3 with fxLow), plain fills, no gradients or shadows. Only with the native-art Leviathan, because the tail curve is its own.
+ // v5.8.15 mint tail fire: tapered flame tongues born along the tail, streaming back and up (flickering), plus a flare off the fan fin.
+ // Each tongue is 3 nested quadratic-curve fills (translucent mint edge, mint body, bright core) in 'lighter'. 8 tongues + 5 flares (4 + 2, two layers, with
+ // fxLow). No gradients, shadows or allocations beyond a few arrays. Only the native-art Leviathan has this tail curve, so only the risen one gets it.
  if(nat&&p>.3){
-   const pz=root.__game&&root.__game.levMotion&&root.__game.levMotion.pose&&root.__game.levMotion.pose(z),ph=pz?(((pz.phase%1)+1)%1):0,N=low?3:7,K=1.28
+   const pz=root.__game&&root.__game.levMotion&&root.__game.levMotion.pose&&root.__game.levMotion.pose(z),ph=pz?(((pz.phase%1)+1)%1):0,K=1.28,T=t||0
+   const tail=tt=>[(82-tt*168)*K,Math.sin((ph-tt*1.1)*6.283185)*(1.5+34*tt*tt)*K,Math.max(15,23-14*Math.max(0,tt-.5))*K]
+   const tongue=(B,D,Lg,w,wob,al)=>{ // B base, D unit direction (model x,y), tongue rises as it streams
+     const bs=pt(B[0],B[1],B[2]),ts=pt(B[0]+D[0]*Lg,B[1]+D[1]*Lg,B[2]+Lg*.55),vx=ts[0]-bs[0],vy=ts[1]-bs[1],l=Math.hypot(vx,vy)||1,nx=-vy/l,ny=vx/l
+     for(let q=low?1:0;q<3;q++){
+       const lk=[1,.8,.58][q],wq=w*[1,.62,.3][q],tx=bs[0]+vx*lk+nx*wob*lk*.5,ty=bs[1]+vy*lk+ny*wob*lk*.5,mx=bs[0]+vx*lk*.45+nx*wob*lk,my=bs[1]+vy*lk*.45+ny*wob*lk
+       g.fillStyle=q===0?'rgba(30,205,150,'+(.3*al).toFixed(3)+')':q===1?'rgba(90,255,205,'+(.5*al).toFixed(3)+')':'rgba(215,255,238,'+(.68*al).toFixed(3)+')'
+       g.beginPath();g.moveTo(bs[0]+nx*wq,bs[1]+ny*wq);g.quadraticCurveTo(mx+nx*wq*.95,my+ny*wq*.95,tx,ty);g.quadraticCurveTo(mx-nx*wq*.95,my-ny*wq*.95,bs[0]-nx*wq,bs[1]-ny*wq);g.closePath();g.fill()
+     }
+   }
    g.globalCompositeOperation='lighter'
+   const N=low?4:8
    for(let j=0;j<N;j++){
-     const u=((j/N)+(t||0)*.26)%1,tt=.46+.7*u
-     const yw=Math.sin((ph-tt*1.1)*6.283185)*(1.5+34*tt*tt)*K+Math.sin((t||0)*2.1+j*1.9)*4*u
-     const wp=pt((82-tt*168)*K,yw,(20+u*34)*K),rr=(6+17*u)*K*.8,al=Math.min(1,u*6)*(1-u*.8)
-     for(let q=low?1:0;q<3;q++){const f=[1,.66,.36][q]; // stacked discs fake a soft falloff without gradients
-       g.fillStyle=(q<2?'rgba(60,235,180,':'rgba(170,255,228,')+((q<2?.1:.14)*al).toFixed(3)+')';g.beginPath();g.arc(wp[0]+(1-f)*rr*.2,wp[1]-(1-f)*rr*.25,rr*f,0,6.283185);g.fill()}
+     const u=((j/N)+T*.42)%1,tt=.4+.62*u,B=tail(tt),A=tail(tt+.05),dx=A[0]-B[0],dy=A[1]-B[1],dl=Math.hypot(dx,dy)||1
+     const fk=.72+.28*Math.sin(T*12+j*2.3),al=Math.min(1,u*7)*(1-u*.55)
+     tongue([B[0],B[1]+Math.sin(T*3+j)*2*K,B[2]],[dx/dl,dy/dl],(18+36*u)*K*fk,(9+7*u)*K,Math.sin(T*6+j*1.7)*(4+7*u)*K,al)
+   }
+   // fan-fin flare: tongues fan out of the fluke, flicker faster
+   const F=tail(1),F2=tail(.95),fx=F[0]-F2[0],fy=F[1]-F2[1],fl=Math.hypot(fx,fy)||1,ux=fx/fl,uy=fy/fl,M=low?2:5
+   for(let j=0;j<M;j++){
+     const a=(M===2?(j?.5:-.5):(j/(M-1)-.5)*1.7),ca=Math.cos(a),sa=Math.sin(a),fk=.7+.3*Math.sin(T*14+j*3.1)
+     tongue([F[0]+ux*10*K,F[1]+uy*10*K,F[2]],[ux*ca-uy*sa,ux*sa+uy*ca],(32+12*Math.cos(a*1.6))*K*fk,(13-Math.abs(a)*3.2)*K,Math.sin(T*7+j*2.2)*6*K,1)
    }
    g.globalCompositeOperation='source-over'
  }
