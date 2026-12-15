@@ -4,6 +4,7 @@ builder(ph, atk, stage) -> Model.  ph = walk phase 0..1, atk = 1 for the strike 
 cracked armour with glowing fissures / armour torn away and the weak point exposed. Units are game px at the
 boss's reference radius r0 = 8.5*size + 1.5 (the game scales by z.r / r0).
 """
+import leviathan2
 import math, random
 import numpy as np
 from baker import Model
@@ -546,7 +547,7 @@ def ruin(name, fr):
     """optional custom death poses; return a list of prims, or None to use the generic collapse."""
     if name != 'leviathan':
         return None
-    return leviathan(0.18, 0, 2, beached=fr).scale(BOSSES['leviathan'][5]).prims
+    return BOSSES['leviathan'][0](0.18, 0, 2, beached=fr).scale(BOSSES['leviathan'][5]).prims
 
 
 # ====================================================================== STALKER (frost reaper)
@@ -647,8 +648,11 @@ BOSSES = {
     'gravelord': (gravelord, 3.5, 'soul', 40, .8, 1.25),
     'stalker': (stalker, 3.6, 'frost', 56, .8, 1.2),
     'rotKing': (rotKing, 4.2, 'plague', 46, .75, 1.3),
-    'leviathan': (leviathan, 5.2, 'plague', 70, .55, 1.28),
+    'leviathan': (leviathan2.leviathan, 5.2, 'ember', 70, .55, 1.28),   # v5.8.15 art pass (Leviathan.png); old builder kept above for reference
 }
+
+
+ART = {'leviathan': 2}   # baked model carries its own horns/eyes (soulmark.js reads boss.leviathan.art)
 
 
 def build(name, ph, atk, stage):

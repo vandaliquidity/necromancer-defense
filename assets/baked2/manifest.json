@@ -178,46 +178,47 @@
 },
 "leviathan": {
 "P": 0.55,
-"ax": 99.45,
-"ay": 115.17,
+"art": 2,
+"ax": 93.32,
+"ay": 120.02,
 "cols": 7,
 "dirs": 32,
-"el": "plague",
+"el": "ember",
 "files": [
 "leviathan_0.webp",
 "leviathan_1.webp",
 "leviathan_2.webp"
 ],
-"h": 213,
+"h": 210,
 "nc": 7,
 "pts": {
 "core": [
-143.36,
--2.66,
-31.18
+69.12,
+-2.86,
+55.35
 ],
 "eye": [
-130.56,
--2.66,
-41.42
+131.56,
+1.68,
+52.02
 ]
 },
 "r0": 45.7,
 "rows": 32,
 "ruin": {
-"ax": 100.32,
-"ay": 106.27,
+"ax": 90.59,
+"ay": 115.15,
 "cols": 3,
 "dirs": 8,
 "file": "leviathan_ruin.webp",
-"h": 207,
+"h": 206,
 "nc": 3,
-"w": 203
+"w": 195
 },
 "stages": 3,
 "stride": 89.6,
-"top": 213.0,
-"w": 208,
+"top": 216.4,
+"w": 199,
 "walk": 6
 },
 "plagueMother": {

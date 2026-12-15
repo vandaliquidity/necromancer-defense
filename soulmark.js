@@ -29,20 +29,23 @@ function paint(g,z,x,y,r,face,sc,t,heave,low){
    g.strokeStyle=ally?'#fff0c8':'#d9b996'
    for(let i=0;i<n;i++){g.lineWidth=seg[i][2];g.beginPath();g.moveTo(seg[i][0],seg[i][1]);g.lineTo(seg[i+1][0],seg[i+1][1]);g.stroke()}
  }
- for(const sd of [-1,1])horn([121,sd*13,38],[108,sd*34,50],[92,sd*40,84],9)
- horn([127,0,42],[126,0,56],[119,0,80],7)
+ // v5.8.15: the re-baked Leviathan (manifest boss.leviathan.art>=2) carries its own three horns and ember eyes, so the
+ // painted horns are skipped and the marks follow the new skull, spine and neck heights.
+ const nat=(root.BAKED2&&root.BAKED2.boss&&root.BAKED2.boss.leviathan&&root.BAKED2.boss.leviathan.art||0)>=2
+ if(!nat){for(const sd of [-1,1])horn([121,sd*13,38],[108,sd*34,50],[92,sd*40,84],9)
+ horn([127,0,42],[126,0,56],[119,0,80],7)}
  for(const d of [-1,1]){
-   const center=pt(129,13*d,40)
+   const center=nat?pt(131,17*d,52):pt(129,13*d,40)
    // No shadowBlur: it is a software-raster hotspot. A soft translucent disc gives the same ember/mint bloom for a fraction of the cost.
    if(!low){g.globalAlpha*=.3;g.fillStyle=col;g.beginPath();g.arc(...center,10,0,Math.PI*2);g.fill();g.globalAlpha/=.3}
-   g.fillStyle=col;g.beginPath();g.arc(...center,5,0,Math.PI*2);g.fill()
+   g.fillStyle=col;g.beginPath();g.arc(...center,nat?6.5:5,0,Math.PI*2);g.fill()
  }
  if(!ally)return
  // Restrict accents to the rigid trunk, well clear of the moving tail.
  for(let j=0;j<8;j++){
    let a=84-15*j
    if(p<.14+j*.075)continue
-   const h=54-Math.abs(a-22)*.21
+   const h=nat?(a>27?49+(a-27)*.14:49+(a-27)*.22):54-Math.abs(a-22)*.21
    if(j>1&&!low)for(const d of [-1,1]){
      const arc=[pt(a,d*6,h),pt(a-6,d*22,h-6),pt(a-12,d*(31-j),h-20)]
      line('#123337',7,...arc);line('#efe6c8',3.6,...arc)
@@ -51,9 +54,14 @@ function paint(g,z,x,y,r,face,sc,t,heave,low){
    poly(col,pt(a+8,0,h),pt(a,6,h),pt(a-8,0,h),pt(a,-6,h))
  }
  if(p>.7){
+ if(nat){// broken gold collar just behind the skull: two shards with a snapped gap
+ const b1=[pt(86,-30,26),pt(82,-13,55),pt(80,-3,62)],b2=[pt(81,6,59),pt(83,15,52),pt(87,30,25)]
+ line('#37211f',11,...b1);line(gold,6,...b1);line('#37211f',11,...b2);line(gold,6,...b2)
+ }else{
  const band=[pt(88,-26,19),pt(82,0,49),pt(88,26,19)]
  line('#37211f',11,...band);line(gold,6,...band)
- const [u,v]=pt(78,0,54)
+ }
+ const [u,v]=nat?pt(74,-8,64):pt(78,0,54)
  poly('#fff5cf',[u,v-10],[u+9,v],[u,v+11],[u-9,v])
  poly('#009774',[u,v-6],[u+5,v],[u,v+6],[u-5,v])
  }

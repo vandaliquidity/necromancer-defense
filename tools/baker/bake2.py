@@ -90,6 +90,7 @@ def bake_boss(name, pool):
                 r0=round(8.5 * size + 1.5, 2), stride=round(stride * disp, 1), el=el, files=[])
     # top of the silhouette above the feet (screen px at r0) for HP bars
     meta['top'] = round(-bb[2], 1)
+    if getattr(bosses, 'ART', {}).get(name): meta['art'] = bosses.ART[name]   # native art pass: runtime overlays skip painted parts
     m0 = f(0, 0, 0)
     meta['pts'] = {k: [round(float(v), 2) for v in p] for k, (p, _) in m0.points.items()}
     allf = []
