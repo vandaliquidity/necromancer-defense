@@ -313,6 +313,8 @@ def shade(G, prims, variant=None, seed=0):
     tint = variant.get('tint')
     col_ = rgb * light + emit
     if tint is not None: col_ = col_ * np.asarray(tint)[None]
+    if variant.get('emit_buf') is not None:      # opt-in (Leviathan risen bake): hand back the emission image for post glow
+        eb = np.zeros((H * W, 3), np.float32); eb[idx] = emit * (np.asarray(tint)[None] if tint is not None else 1); variant['emit_buf'].append(eb.reshape(H, W, 3))
     # filmic-ish tone curve, then sRGB
     col_ = col_ * 1.05; col_ = col_ / (1 + col_ * .55) * 1.25
     srgb = to_srgb(col_)

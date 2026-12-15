@@ -20,7 +20,7 @@ const assert=require('node:assert/strict'),{chromium}=require('playwright');
   await p.waitForFunction(()=>__assetGate.ready,null,{timeout:120000});
   const render=await p.evaluate(()=>{const hp=risen.hp;drawRBoss(risen,G.time);updateRBList();return{name:__baked2.lastBoss,owner:__baked2.lastBossOwner,file:__baked2.lastBossFile,draws:__baked2.risenDraws,portrait:rbEl.querySelector('canvas')?.dataset.bakedBoss,hp:hp===risen.hp};});
   assert.deepEqual(before.enemy,{name:'leviathan',owner:'enemy',file:'leviathan_0.webp'});
-  assert.equal(render.name,'leviathan');assert.equal(render.owner,'revived');assert.equal(render.file,before.enemy.file);assert(render.draws>0&&render.hp);assert.equal(render.portrait,'leviathan');assert.equal(before.face,1.2);
+  assert.equal(render.name,'leviathan');assert.equal(render.owner,'revived');assert(render.file===before.enemy.file||render.file==='leviathan_risen_0.webp',render.file);/* v5.8.15: the baked risen sheet of the same stage once it has loaded */assert(render.draws>0&&render.hp);assert.equal(render.portrait,'leviathan');assert.equal(before.face,1.2);
   console.log('PASS Normal revive preserves facing and uses the identical detailed whale sheet, not the legacy tinted sprite');
   const checks=await p.evaluate(()=>{
    const a=__game.levMotion,out=[],check=(ok,label)=>{if(!ok)throw Error(label);out.push(label);};

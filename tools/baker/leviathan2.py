@@ -45,6 +45,42 @@ def m_lskull_f(ctx):
     return mix(col('#171616', n), col('#3e3b37', n), np.clip(.25 + .8 * g, 0, 1)), None, None
 
 
+# ---- risen (revived) palette, sampled from the risen panel of Leviathan.png: spine core ~(52,187,135) with a hot ~(193,252,237) centre,
+# tail haze ~(63,157,119), fin membranes dark teal ~(46,73,68) brightening to ~(60,123,107) at the tips, ribs lit greenish ~(125,141,121).
+from materials import sstep
+MINT = col('#3fd69e', 1)[0]
+
+
+def m_lsteel_r(ctx):
+    a, _, _ = _gun(ctx, '#0c100f', '#1e2624', 521)
+    x = ctx['P'][:, 0]
+    k = .13 * np.clip((10 - x) / 120, 0, 1) ** 1.5                  # the tail takes on the spectral glow toward the fan
+    return a, MINT[None] * k[:, None], None
+
+
+def m_lfin_r(ctx):
+    n = len(ctx['P']); P = ctx['P']; g = np.clip((np.abs(P[:, 1]) - 26) / 46, 0, 1)
+    a = mix(col('#121b19', n), col('#2c5549', n), np.clip(g * 1.2 + .15 * (fbm(P * .05, 1, 531) - .5), 0, 1))
+    return a, MINT[None] * (.6 * g ** 1.4)[:, None], None
+
+
+def m_lfluke_r(ctx):
+    n = len(ctx['P']); P = ctx['P']; g = np.clip((-P[:, 0] - 112) / 42, 0, 1)
+    return mix(col('#10201c', n), col('#2a5c4d', n), g), MINT[None] * (.12 + .55 * g ** 1.5)[:, None], None
+
+
+def m_lrib_r(ctx):
+    a, _, c = materials.m_bone(ctx, '#bdb59c', '#665c47')
+    bleed = np.exp(-np.abs(ctx['P'][:, 1]) / 11.0)                   # green light from the spine core bleeding onto the ribs
+    return mix(a, col('#6f8f7c', len(a)), .35 * bleed), MINT[None] * (.5 * bleed)[:, None], c
+
+
+for k, f in {'lsteel_r': m_lsteel_r, 'lfin_r': m_lfin_r, 'lfluke_r': m_lfluke_r, 'lrib_r': m_lrib_r,
+             'lmint': m_emit('#3fe0a4', 1.8, base='#0c1210'), 'lspine': m_emit('#33c48c', 1.9, base='#0c1210'),
+             'lcore': m_emit('#b4ffe2', 1.45, base='#0c1210'), 'leye_r': m_emit('#5cffc6', 3.0)}.items():
+    MATS[k] = f
+
+
 # Leviathan-only lighting for the baker: keeps the ember back-rim, swaps the violet/blue arcane rim for a neutral silver one,
 # and uses more AO rays so the steel is clean instead of speckled.
 def _n(v): v = np.array(v, float); return v / np.linalg.norm(v)
@@ -62,14 +98,86 @@ for k, f in {'lsteel': m_lsteel, 'lfin': m_lfin, 'lsteel_f': m_lsteel_f, 'lfin_f
     MATS[k] = f
 
 
+# ---------------------------------------------------------------- risen sheets (opt-in bake hook from bake2.bake_boss)
+RISEN_EXTRA = dict(RENDER['extra'], want_emit=True)
+HAZE = np.array([63, 214, 158]) / 255.0; HOT = np.array([190, 255, 232]) / 255.0
+
+
+def _blur(E, sg):
+    from scipy.ndimage import gaussian_filter
+    return np.stack([gaussian_filter(E[..., i], sg) for i in range(3)], -1)
+
+
+def post_risen(img, E):
+    """bake the spectral haze into the frame: a soft mint glow from the emissive parts, fading out with distance (gaussian falloff),
+    laid over the ground/shadow pixels and added as light spill on the body. Straight-alpha uint8 in and out."""
+    Hz = _blur(E, 4.5) * 1.6 + _blur(E, 1.6) * .4
+    inten = np.clip(Hz.max(-1) / .9, 0, 1)[..., None]
+    hc = HAZE * (1 - inten) + HOT * inten * .55 + HAZE * inten * .45
+    rgb = img[..., :3] / 255.0; a = img[..., 3:4] / 255.0
+    ha = inten * .55
+    A = ha + a * (1 - ha)
+    out_rgb = (hc * ha + rgb * a * (1 - ha)) / np.maximum(A, 1e-6)
+    body = a > .9
+    out_rgb = np.where(body, np.clip(rgb + hc * inten * .22, 0, 1), out_rgb)
+    A = np.where(body, a, A)
+    return (np.clip(np.concatenate([out_rgb, A], -1), 0, 1) * 255 + .5).astype(np.uint8)
+
+
+def glow_frame(E):
+    """additive pulse layer (drawn 'lighter' at runtime with a slow alpha pulse): colour = mint, alpha = glow intensity."""
+    G = _blur(E, 2.5) * 1.8 + E * .6
+    inten = np.clip(G.max(-1) / .8, 0, 1)[..., None]
+    c = HAZE * (1 - inten * .5) + HOT * inten * .5
+    return (np.clip(np.concatenate([c * (inten > 0), inten], -1), 0, 1) * 255 + .5).astype(np.uint8)
+
+
+def _risen_job(a):
+    st, d, c, box, P = a
+    walk = 6
+    m = leviathan(c / walk, 0, st, risen=True) if c < walk else leviathan(0, 1, st, risen=True)
+    img, E = rig.render_unit(m.scale(1.28).prims, d / 32 * TAU, box, P, 3, ao=RENDER['ao'], damage=(0, .45, .9)[st], seed=st,
+                             tint=RENDER['tint'], extra=RISEN_EXTRA)
+    return post_risen(img, E), (glow_frame(E) if st == 0 else None)
+
+
+def bake_risen(pool, meta, out, P):
+    """risen Leviathan: its own 3-stage sheet set (spectral palette baked in) + one half-res glow sheet for the runtime pulse."""
+    import bake2
+    from PIL import Image
+    samp = [(leviathan(ph, a_, st, risen=True).scale(1.28).prims, math.radians(h)) for st in (0, 2) for h in range(0, 360, 30)
+            for ph, a_ in ((0, 0), (.25, 0), (.5, 0), (.75, 0), (0, 1))]
+    bb = rig.bounds_for(samp); box = rig.box_for(bb, P, pad=14)
+    x0, y0, W, H = box; nc = 7
+    res = [pool.map(_risen_job, [(st, d, c, box, P) for d in range(32) for c in range(nc)], chunksize=4) for st in range(3)]
+    cx0, cy0, cx1, cy1 = bake2.crop_box([[r[0] for r in rs] for rs in res])
+    W, H = cx1 - cx0, cy1 - cy0
+    R = dict(w=W, h=H, ax=round(-x0 * P - cx0, 2), ay=round(-y0 * P - cy0, 2), nc=nc, walk=6, dirs=32, el='soul', files=[])
+    for st in range(3):
+        S, cols, rows = bake2.grid([r[0][cy0:cy1, cx0:cx1] for r in res[st]], nc, W, H)
+        fn = 'leviathan_risen_%d.webp' % st; bake2.save(S, os.path.join(out, fn)); R['files'].append(fn); R['cols'] = cols; R['rows'] = rows
+    gw, gh = (W + 1) // 2, (H + 1) // 2
+    gl = [np.array(Image.fromarray(r[1][cy0:cy1, cx0:cx1]).resize((gw, gh), Image.BOX)) for r in res[0]]
+    S, cols, rows = bake2.grid(gl, nc, gw, gh)
+    bake2.save(S, os.path.join(out, 'leviathan_risen_glow.webp'))
+    R['glow'] = dict(file='leviathan_risen_glow.webp', w=gw, h=gh, cols=cols, rows=rows)
+    meta['risen'] = R
+    print('baked risen leviathan cell %dx%d (%.1f MB decoded / stage) + glow %dx%d (%.1f MB)' % (W, H, W * H * 4 * 32 * nc / 1e6, gw, gh, gw * gh * 4 * 32 * nc / 1e6), flush=True)
+
+
+RENDER['bake_extra'] = bake_risen
+
+
 def _unit(v):
     v = np.asarray(v, float); n = np.linalg.norm(v); return v / n if n > 1e-9 else v
 
 
-def leviathan(ph, atk, stage, beached=None):
+def leviathan(ph, atk, stage, beached=None, risen=False):
     m = Model('leviathan'); R = random.Random(9100 + stage * 7 + (0 if beached is None else 50 + beached))
     dead = beached is not None
     MS, MF, MK, MH, MR, MEM = ('lsteel_f', 'lfin_f', 'lskull_f', 'lhorn_f', 'lrib_f', 'lemberdim') if dead else ('lsteel', 'lfin', 'lskull', 'lhorn', 'lrib', 'lember')
+    if risen and not dead: MS, MF, MR, MEM = 'lsteel_r', 'lfin_r', 'lrib_r', 'lmint'
+    MFF = 'lfluke_r' if risen and not dead else MF
     phw = .18 if dead else ph
     wave = .25 if dead else 1.0
     lift = 10 if atk and not dead else 0
@@ -176,13 +284,13 @@ def leviathan(ph, atk, stage, beached=None):
         if prev is not None:
             c = (p + prev + tip) / 3; dd = (prev + tip) / 2 - p; L2 = np.linalg.norm(dd)
             yd = math.degrees(math.atan2(dd[1], dd[0]))
-            m.box(tuple(p + dd * .55), (L2 * .95, np.linalg.norm(tip - prev) * .7 + 1.5, .8), MF, rot=(0, 0, yd))
+            m.box(tuple(p + dd * .55), (L2 * .95, np.linalg.norm(tip - prev) * .7 + 1.5, .8), MFF, rot=(0, 0, yd))
             if not dead and k % 2: seg(m, (prev + tip) / 2 - dd * .08, (prev + tip) / 2 + dd * .06, 2.0, .3, MEM)
         prev = tip
     # ---------------------------------------------------------------- armoured skull with three horns
     t, p, w, h = st[0]; f, s, u = frame(0)
     yd = math.degrees(math.atan2(f[1], f[0]))
-    eyem = 'void' if dead else 'leye'
+    eyem = 'void' if dead else ('leye_r' if risen else 'leye')
     i0 = len(m.prims); org = p - f * 7 + V(0, 0, 2 + lift * .3)
     with m.group(tuple(org), rz=yd, ry=(-8 if atk and not dead else (6 if dead else 0))):
         m.sphere((10, 0, 4), (30, 25, 19), MK)                               # cranium
@@ -204,6 +312,27 @@ def leviathan(ph, atk, stage, beached=None):
     K = 1.3; org = np.array(org, float)
     for pr in m.prims[i0:]: pr.pos = org + (pr.pos - org) * K; pr.size = pr.size * K
     m.points['eye'] = (org + (m.points['eye'][0] - org) * K, m.points['eye'][1])
+    if risen and not dead:
+        # glowing spine core: vertebrae of spectral light down the whole back, hot centre, thinning toward the fan
+        tops = []
+        for i in range(1, n + 1):
+            t, p, w, h = st[i]; f, s, u = frame(i)
+            tops.append((t, p + u * (h * (.82 if t < .38 else .9) + 2.4), u))
+        for (t0, a0, u0), (t1, a1, u1) in zip(tops, tops[1:]):        # one continuous column, not beads
+            seg(m, a0, a1, 4.6 * (1 - t0 * .6), 4.6 * (1 - t1 * .6), 'lspine')
+            seg(m, a0 + u0 * 1.4, a1 + u1 * 1.4, 2.2 * (1 - t0 * .6), 2.2 * (1 - t1 * .6), 'lcore')
+        # broken gold collar behind the skull, with short hanging chains (Leviathan.png risen)
+        t, p, w, h = st[2]; f, s, u = frame(2)
+        yd = math.degrees(math.atan2(f[1], f[0])); rr = w * 1.08
+        for a0, a1 in ((-160, -28), (24, 150)):
+            for k in range(7):
+                a = math.radians(a0 + (a1 - a0) * (k + .5) / 7)
+                c = p + (s * math.cos(a) * rr * .95 + u * math.sin(a) * h * 1.05) + u * 2
+                m.box(tuple(c), (4.6, 2 * math.pi * rr / 18, 2.6), 'gold', rot=(-math.degrees(a), 0, yd))
+        for sd in (1, -1):
+            for q in range(2):
+                b0 = p + s * sd * rr * (.62 + .2 * q) + u * h * .5
+                for j in range(4): m.sphere(tuple(b0 - u * (j * 2.6) - f * q), 1.6, 'iron')
     m.point('core', tuple(st[4][1] + V(0, 0, st[4][3] * .9)))
     if dead and beached:
         ang = (0, 38, 82)[beached]

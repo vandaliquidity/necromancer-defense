@@ -226,6 +226,10 @@ def render_unit(prims, heading, box, P, SS=3, ao=(8, 12.0), damage=0.0, seed=0, 
     v = {'damage': damage}
     if tint is not None: v['tint'] = tint
     if extra: v.update(extra)
+    if extra and extra.get('want_emit'):           # opt-in: also return the box-filtered emission image (linear)
+        v['emit_buf'] = []; img = downsample(shade(G, rt, v, seed=seed), SS); E = v['emit_buf'][0]
+        h, w = E.shape[0] // SS, E.shape[1] // SS
+        return img, E.reshape(h, SS, w, SS, 3).mean((1, 3))
     return downsample(shade(G, rt, v, seed=seed), SS)
 
 

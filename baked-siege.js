@@ -28,8 +28,11 @@
  const bossM=n=>B.boss[BOSSN[n]||n];
  const stageOf=(z,n)=>{if(n==='stalker2')return 2;const f=z.maxHp?z.hp/z.maxHp:1;return f<.34?2:f<.67?1:0;};
  let CUR=null;
- function drawBoss(n,z,x,y,r,face,fr,o){const M=bossM(n);if(!M)return false;
-  let st=stageOf(z,n),im=img(M.files[st]);
+ function drawBoss(n,z,x,y,r,face,fr,o){let M=bossM(n);if(!M)return false;
+  let st=stageOf(z,n),im=null,nat=false;
+  // v5.8.15: a revived boss with its own baked risen sheets (Leviathan: spectral palette baked in) uses them once loaded; until then the enemy sheet.
+  if(z.utype==='rboss'&&M.risen&&!window.risenOff){const RM=M._R||(M._R=Object.assign({},M,M.risen));let ri=img(RM.files[st]);for(let k=0;k<3&&!ri;k++)ri=api.IMG[RM.files[k]];if(ri){M=RM;im=ri;nat=true;}}
+  if(!im)im=img(M.files[st]);
   if(!im){for(let k=st-1;k>=0&&!im;k--)im=api.IMG[M.files[k]];if(!im)for(let k=st+1;k<3&&!im;k++)im=api.IMG[M.files[k]];if(!im)return false;}
   const rs=r/M.r0*(n==='stalker2'?1.08:1),s=rs/M.P*(o&&o.sc!=null?o.sc:1),t=gtime();
   const pose=n==='leviathan'&&window.__game?.levMotion?.pose(z);
@@ -40,13 +43,15 @@
   const dx=x-M.ax*s,dy=y+r*.35-M.ay*s-Math.max(0,br),w=M.w*s,h=M.h*s;
   const[sx0,sy0]=cell(M,di*M.nc+c0);ctx.drawImage(im,sx0,sy0,M.w,M.h,dx,dy,w,h);
   if(c1>=0&&a>.12){const ga=ctx.globalAlpha;ctx.globalAlpha=ga*Math.min(1,a*1.15);const[sx1,sy1]=cell(M,di*M.nc+c1);ctx.drawImage(im,sx1,sy1,M.w,M.h,dx,dy,w,h);ctx.globalAlpha=ga;}
+  // baked spectral glow: a slow, subtle intensity pulse of the risen sheet's own glow layer (half-res, additive). Static with fxLow.
+  if(nat&&M.glow&&!(G&&G.fxLow)){const GM=M.glow,gi=img(GM.file);if(gi){const ga=ctx.globalAlpha,k=di*M.nc+c0;ctx.globalCompositeOperation='lighter';ctx.globalAlpha=ga*(.14+.1*Math.sin(t*2.2+(z.ox||0)));ctx.drawImage(gi,(k%GM.cols)*GM.w,((k/GM.cols)|0)*GM.h,GM.w,GM.h,dx,dy,w,h);ctx.globalCompositeOperation='source-over';ctx.globalAlpha=ga;}}
   if(o&&o.flash>0){const ga=ctx.globalAlpha;ctx.globalCompositeOperation='lighter';ctx.globalAlpha=ga*Math.min(1,o.flash*6)*(o.fa||.55)*.6;ctx.drawImage(im,sx0,sy0,M.w,M.h,dx,dy,w,h);ctx.globalCompositeOperation='source-over';ctx.globalAlpha=ga;}
   // weak point: pulsing glow at the projected core, brighter as the armour is torn away
   const P=M.pts&&M.pts.core;if(P&&!(G&&G.fxLow&&st===0)){const cf=Math.cos(face),sf=Math.sin(face);const px=x+(cf*P[0]-sf*P[1])*rs,py=y+r*.35+(sf*P[0]+cf*P[1]-C48*P[2])*rs-Math.max(0,br);
    const pu=.6+.4*Math.sin(t*(3+st*2)+(z.ox||0));const ga=ctx.globalAlpha;ctx.globalCompositeOperation='lighter';ctx.globalAlpha=ga*(.35+.3*st)*pu;drawGlow(px,py,(10+st*9)*rs*1.2,(GLC[M.el]||GLC.soul)+'.8)');ctx.globalCompositeOperation='source-over';ctx.globalAlpha=ga;
    if(st===2&&Math.random()<.12&&typeof part==='function')part(px+rand(-6,6),py,rand(-12,12),-rand(20,45),.7,(GLC[M.el]||GLC.soul)+'1)',2,true);}
   if(n==='leviathan'&&window.Soulmark&&!window.soulmarkOff)
-    Soulmark.paint(ctx,z,x,y,r,face,o?.sc??1,t,br,G.fxLow);
+    Soulmark.paint(ctx,z,x,y,r,face,o?.sc??1,t,br,G.fxLow,nat);
   api.lastBoss=n;api.lastBossOwner=z.utype==='rboss'?'revived':'enemy';api.lastBossFile=M.files[st];api.lastBossPhase=pose?.phase;api.draws++;if(z.utype==='rboss')api.risenDraws=(api.risenDraws||0)+1;return true;}
  const _su=sprUnit;
  // ---------------------------------------------------------------- Necromancer (v5.8.14 remodel): four baked forms, 32 headings, 6 walk cells + 1 cast cell.

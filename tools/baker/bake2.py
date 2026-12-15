@@ -122,6 +122,8 @@ def bake_boss(name, pool):
     S, cols, rows = grid(rf, 3, cx1 - cx0, cy1 - cy0)
     fn = '%s_ruin.webp' % name; save(S, os.path.join(OUT, fn))
     meta['ruin'] = dict(file=fn, w=cx1 - cx0, h=cy1 - cy0, ax=round(-rbox[0] * P - cx0, 2), ay=round(-rbox[1] * P - cy0, 2), nc=3, cols=cols, dirs=8)
+    hook = getattr(bosses, 'RENDER', {}).get(name, {}).get('bake_extra')   # opt-in extra sheets (Leviathan: risen form)
+    if hook: hook(pool, meta, OUT, P)
     print('baked boss %-12s %6.1fs  cell %dx%d (%.1f MB decoded / stage)' % (name, time.time() - t0, meta['w'], meta['h'], meta['w'] * meta['h'] * 4 * NDIR * nc / 1e6), flush=True)
     return meta
 

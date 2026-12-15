@@ -204,6 +204,30 @@
 ]
 },
 "r0": 45.7,
+"risen": {
+"ax": 97.32,
+"ay": 120.09,
+"cols": 7,
+"dirs": 32,
+"el": "soul",
+"files": [
+"leviathan_risen_0.webp",
+"leviathan_risen_1.webp",
+"leviathan_risen_2.webp"
+],
+"glow": {
+"cols": 7,
+"file": "leviathan_risen_glow.webp",
+"h": 107,
+"rows": 32,
+"w": 102
+},
+"h": 214,
+"nc": 7,
+"rows": 32,
+"w": 203,
+"walk": 6
+},
 "rows": 32,
 "ruin": {
 "ax": 90.59,
