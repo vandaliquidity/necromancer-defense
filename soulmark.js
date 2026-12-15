@@ -41,6 +41,20 @@ function paint(g,z,x,y,r,face,sc,t,heave,low){
    g.fillStyle=col;g.beginPath();g.arc(...center,nat?6.5:5,0,Math.PI*2);g.fill()
  }
  if(!ally)return
+ // v5.8.15 mint tail smoke: a handful of soft discs drifting off the tail along the baked tail curve (same wave as the model).
+ // Cheap: 7 wisps (3 with fxLow), plain fills, no gradients or shadows. Only with the native-art Leviathan, because the tail curve is its own.
+ if(nat&&p>.3){
+   const pz=root.__game&&root.__game.levMotion&&root.__game.levMotion.pose&&root.__game.levMotion.pose(z),ph=pz?(((pz.phase%1)+1)%1):0,N=low?3:7,K=1.28
+   g.globalCompositeOperation='lighter'
+   for(let j=0;j<N;j++){
+     const u=((j/N)+(t||0)*.26)%1,tt=.46+.7*u
+     const yw=Math.sin((ph-tt*1.1)*6.283185)*(1.5+34*tt*tt)*K+Math.sin((t||0)*2.1+j*1.9)*4*u
+     const wp=pt((82-tt*168)*K,yw,(20+u*34)*K),rr=(6+17*u)*K*.8,al=Math.min(1,u*6)*(1-u*.8)
+     for(let q=low?1:0;q<3;q++){const f=[1,.66,.36][q]; // stacked discs fake a soft falloff without gradients
+       g.fillStyle=(q<2?'rgba(60,235,180,':'rgba(170,255,228,')+((q<2?.1:.14)*al).toFixed(3)+')';g.beginPath();g.arc(wp[0]+(1-f)*rr*.2,wp[1]-(1-f)*rr*.25,rr*f,0,6.283185);g.fill()}
+   }
+   g.globalCompositeOperation='source-over'
+ }
  // Restrict accents to the rigid trunk, well clear of the moving tail.
  for(let j=0;j<8;j++){
    let a=84-15*j

@@ -19,24 +19,34 @@ from materials import MATS, m_emit, fbm, mix, col
 TAU = math.tau
 
 
-def m_lsteel(ctx):
-    """dark blue steel scales with lighter plate edges."""
-    n = len(ctx['P']); P = ctx['P']; g = fbm(P * .35, 3, 501); e = fbm(P * np.array([.9, .9, .3]), 2, 502)
-    return mix(col('#0c1119', n), col('#36475a', n), np.clip(.25 + .8 * g + .3 * (e - .5), 0, 1)), None, None
+def _gun(ctx, dark, mid, edge, seed, fall=False):
+    """near-black blue-grey gunmetal (reference mean ~(46,47,50), p90 ~(103,106,112)) with sparse silver edge glints."""
+    n = len(ctx['P']); P = ctx['P']; g = fbm(P * .35, 3, seed); e = fbm(P * np.array([.9, .9, .3]), 2, seed + 1)
+    base = mix(col(dark, n), col(mid, n), np.clip(.15 + .75 * g + .3 * (e - .5), 0, 1))
+    glint = np.clip((fbm(P * .55, 2, seed + 2) - .6) * 4, 0, 1)[:, None] * (.35 if fall else .6)
+    return mix(base, col(edge, n), glint), None, None
+
+
+def m_lsteel(ctx): return _gun(ctx, '#080a0d', '#2d3138', '#a7adb6', 501)
+def m_lfin(ctx): return _gun(ctx, '#080a0d', '#32373f', '#8e949d', 504)
+def m_lsteel_f(ctx): return _gun(ctx, '#08090a', '#25272a', '#6c6f73', 511, True)      # fallen: grey, desaturated, no ember
+def m_lfin_f(ctx): return _gun(ctx, '#070809', '#222426', '#5f6165', 514, True)
 
 
 def m_lskull(ctx):
     n = len(ctx['P']); g = fbm(ctx['P'] * .4, 4, 503)
-    return mix(col('#5d5a57', n), col('#c4bdb0', n), np.clip(.2 + .9 * g, 0, 1)), None, None
+    return mix(col('#3f3d3b', n), col('#968f83', n), np.clip(.2 + .9 * g, 0, 1)), None, None
 
 
-def m_lfin(ctx):
-    n = len(ctx['P']); P = ctx['P']; g = fbm(P * np.array([.2, .9, .2]), 3, 504)
-    return mix(col('#0e141d', n), col('#33485e', n), np.clip(.2 + .85 * g, 0, 1)), None, None
+def m_lskull_f(ctx):
+    n = len(ctx['P']); g = fbm(ctx['P'] * .4, 4, 513)
+    return mix(col('#2e2e2e', n), col('#77746f', n), np.clip(.2 + .9 * g, 0, 1)), None, None
 
 
-for k, f in {'lsteel': m_lsteel, 'lskull': m_lskull, 'lfin': m_lfin, 'lember': m_emit('#ff6a12', 2.1), 'leye': m_emit('#ff9a2a', 3.2),
-             'lrib': lambda c: materials.m_bone(c, '#eadfc4', '#8c7c5e'), 'lhorn': lambda c: materials.m_bone(c, '#d8cfbd', '#6f6658')}.items():
+for k, f in {'lsteel': m_lsteel, 'lfin': m_lfin, 'lsteel_f': m_lsteel_f, 'lfin_f': m_lfin_f, 'lskull': m_lskull, 'lskull_f': m_lskull_f,
+             'lember': m_emit('#ff6a12', 2.1), 'leye': m_emit('#ff9a2a', 3.2), 'lemberdim': m_emit('#7a3a10', .35),
+             'lrib': lambda c: materials.m_bone(c, '#eadfc4', '#8c7c5e'), 'lhorn': lambda c: materials.m_bone(c, '#b8af9d', '#5a5247'),
+             'lrib_f': lambda c: materials.m_bone(c, '#8d8a80', '#4a473f'), 'lhorn_f': lambda c: materials.m_bone(c, '#8a867c', '#44413a')}.items():
     MATS[k] = f
 
 
@@ -47,6 +57,7 @@ def _unit(v):
 def leviathan(ph, atk, stage, beached=None):
     m = Model('leviathan'); R = random.Random(9100 + stage * 7 + (0 if beached is None else 50 + beached))
     dead = beached is not None
+    MS, MF, MK, MH, MR, MEM = ('lsteel_f', 'lfin_f', 'lskull_f', 'lhorn_f', 'lrib_f', 'lemberdim') if dead else ('lsteel', 'lfin', 'lskull', 'lhorn', 'lrib', 'lember')
     phw = .18 if dead else ph
     wave = .25 if dead else 1.0
     lift = 10 if atk and not dead else 0
@@ -54,7 +65,7 @@ def leviathan(ph, atk, stage, beached=None):
     # ---------------------------------------------------------------- spine stations (neck t=0 .. fluke root t=1)
     X0, L, n = 82.0, 168.0, 24
     def prof(t):
-        keys = [(0, 17, 15, 27), (.1, 25, 19, 28), (.22, 25, 19, 27), (.36, 19, 16, 25), (.5, 13, 11, 22), (.66, 9.5, 8, 19), (.82, 6.5, 5.5, 17), (1, 4.2, 3.6, 16)]
+        keys = [(0, 20, 17, 27), (.1, 31, 23, 29), (.22, 32, 23, 28), (.36, 25, 19, 26), (.5, 17, 14, 23), (.66, 13, 10.5, 20), (.82, 9.5, 8, 18), (1, 6.2, 5.2, 16)]
         for i in range(len(keys) - 1):
             t0, w0, h0, z0 = keys[i]; t1, w1, h1, z1 = keys[i + 1]
             if t <= t1:
@@ -74,29 +85,29 @@ def leviathan(ph, atk, stage, beached=None):
     # ---------------------------------------------------------------- hull (narrow under the ribs), plates, ember seams
     for i in range(n):
         t, p, w, h = st[i]; t2, p2, w2, h2 = st[i + 1]
-        k0 = .78 if t < .38 else 1.0; k1 = .78 if t2 < .38 else 1.0
-        bones.limb(m, tuple(p), tuple(p2), (w + h) * k0, (w2 + h2) * k1, 'lsteel')
+        k0 = .82 if t < .38 else 1.0; k1 = .82 if t2 < .38 else 1.0
+        bones.limb(m, tuple(p), tuple(p2), (w + h) * k0, (w2 + h2) * k1, MS)
     for i, (t, p, w, h) in enumerate(st):
         f, s, u = frame(i); yd = math.degrees(math.atan2(f[1], f[0]))
-        k = .78 if t < .38 else 1.0
-        ball(m, p, (w * 1.15 * k, w * 1.7 * k, h * 1.55), 'lsteel')
+        k = .82 if t < .38 else 1.0
+        ball(m, p, (w * 1.2 * k, w * 1.75 * k, h * 1.6), MS)
         if i == 0 or i == n: continue
         lost = R.random() < skip
         top = p + u * h * (.82 if t < .38 else .9)
-        sz = 7.0 * (1 - t * .55)
+        sz = 8.0 * (1 - t * .5)
         if not lost:
-            m.box(tuple(top - f * .8 + u * -.4), (sz * 1.1, w * 1.45 * k, 1.4), 'lember', rot=(0, 0, yd))           # ember seam under the plate
+            m.box(tuple(top - f * .8 + u * -.4), (sz * 1.1, w * 1.45 * k, 1.4), MEM, rot=(0, 0, yd))           # ember seam under the plate
             for sd in (1, -1):                                                                                   # chevron back plate
-                m.box(tuple(top + s * sd * w * .32 * k + u * .6), (sz, w * .78 * k, 1.8), 'lsteel', rot=(sd * 14, 0, yd + sd * 30))
-            if t < .75: m.cone(tuple(top + u * 2.4), 2.6 * (1 - t * .5), 4.5 * (1 - t * .4), .1, 'lskull')    # dorsal spike
+                m.box(tuple(top + s * sd * w * .32 * k + u * .6), (sz, w * .78 * k, 1.8), MS, rot=(sd * 14, 0, yd + sd * 30))
+            if t < .75: m.cone(tuple(top + u * 2.4), 3.0 * (1 - t * .5), 5.0 * (1 - t * .4), .1, MS)    # dorsal spike
         if t > .36:                                                                                              # serrated tail edges
             for sd in (1, -1):
                 if R.random() < skip: continue
                 b0 = p + s * sd * w * 1.05
-                seg(m, b0, b0 + s * sd * (3.0 + 2.5 * (1 - t)) - f * 2.6, 2.4 * (1 - t * .4), .3, 'lsteel')
+                seg(m, b0, b0 + s * sd * (3.0 + 2.5 * (1 - t)) - f * 2.6, 2.4 * (1 - t * .4), .3, MS)
         elif .12 < t:                                                                                            # flank scales under the ribs
             for sd in (1, -1):
-                m.box(tuple(p + s * sd * w * .62 - u * h * .25), (5.5, 2.0, h * .9), 'lsteel', rot=(0, 0, yd + sd * 8))
+                m.box(tuple(p + s * sd * w * .62 - u * h * .25), (5.5, 2.0, h * .9), MS, rot=(0, 0, yd + sd * 8))
     # ---------------------------------------------------------------- exposed ivory ribcage (behind the fins)
     for i, (t, p, w, h) in enumerate(st):
         if not (.13 < t < .39): continue
@@ -108,30 +119,38 @@ def leviathan(ph, atk, stage, beached=None):
             b = p + s * sd * w * 1.2 + u * h * .15 - f * 2.0
             c = p + s * sd * w * .95 - u * h * (.75 if not brk else .1) - f * 3.5
             pts = bones.bez(a, b, c, 6)
-            bones.chain(m, pts if not brk else pts[:4], 3.4 * (1 - t * .6), 2.2, 'lrib', joints=False)
-    # ---------------------------------------------------------------- paired wing fins
+            bones.chain(m, pts if not brk else pts[:4], 3.4 * (1 - t * .6), 2.2, MR, joints=False)
+    # ---------------------------------------------------------------- paired wing fins: spined rays, ragged torn membrane
     i_f = 3; t, p, w, h = st[i_f]; f, s, u = frame(i_f)
     flap = (math.sin(ph * TAU) * 7 if not dead else 0) + (9 if atk and not dead else 0)
+    Rf = random.Random(777 + stage * 3 + (0 if beached is None else 40 + beached))
+    torn = .4 if dead else (0.0, .12, .3)[stage]
     for sd in (1, -1):
-        root = p + s * sd * w * .75 + u * h * .2
+        root = p + s * sd * w * .62 + u * h * .35
         rays = []
-        for k in range(6):
-            a = math.radians(18 + k * 13)
-            ln = (58 - k * 4.2) * (1 if stage < 2 or k % 3 else .7)
+        NR = 7
+        for k in range(NR):
+            a = math.radians(14 + k * 11.5)
+            ln = (50 - k * 3.2) * Rf.uniform(.86, 1.05) * (1 if stage < 2 or k % 3 else .72) * (.82 if dead else 1)
             d = _unit(s * sd * math.cos(a) - f * math.sin(a))
-            tip = root + d * ln + u * ((flap if not dead else 0) * (ln / 58) - (14 if dead else 0) + 2 - k * 1.2)
+            tip = root + d * ln + u * ((flap if not dead else 0) * (ln / 52) - (13 if dead else 0) + 3 - k * 1.1)
             if dead: tip[2] = max(1.0, tip[2])
-            mid = root + (tip - root) * .5 + u * (2.5 if not dead else -2)
-            rays.append((tip, mid))
-            bones.chain(m, [root, mid, tip], 2.8, .5, 'lsteel', joints=False)
-            if not dead and k < 5: seg(m, tip - d * 6, tip + d * 1.5, 2.6, .3, 'lember')                   # ember trailing tips
-        for k in range(5):                                                                               # membrane between rays
-            (ta, ma), (tb, mb) = rays[k], rays[k + 1]
-            for q0, q1 in ((root, (ma + mb) / 2), ((ma + mb) / 2, (ta + tb) / 2)):
-                c = (q0 + q1) / 2; dd = q1 - q0; L2 = np.linalg.norm(dd)
-                if L2 < 1e-3: continue
+            mid = root + (tip - root) * .5 + u * (3.0 if not dead else -2)
+            rays.append((tip, mid, ln))
+            bones.chain(m, [root, mid, tip], 3.4 if k < 2 else 2.4, .5, MS, joints=False)
+            if not dead: seg(m, tip - d * 5, tip + d * 2.0, 2.2, .3, MEM)                                    # ember-tipped spine
+        for k in range(NR - 1):                                                                              # membrane panel between rays k, k+1
+            if Rf.random() < torn: continue
+            (ta, ma, la), (tb, mb, lb) = rays[k], rays[k + 1]
+            for q in range(4):
+                al = (q + .5) / 4
+                tip = ta * (1 - al) + tb * al; edge = root + (tip - root) * Rf.uniform(.62, .96) * (1 if not dead else .85)
+                dd = edge - root; L2 = np.linalg.norm(dd)
+                if L2 < 3: continue
                 yd = math.degrees(math.atan2(dd[1], dd[0])); pd = -math.degrees(math.atan2(dd[2], math.hypot(dd[0], dd[1])))
-                m.box(tuple(c), (L2 * 1.05, np.linalg.norm(ta - tb) * (.35 if q0 is root else .8) + 2, .9), 'lfin', rot=(0, pd, yd))
+                m.box(tuple(root + dd * .5), (L2, max(3.0, L2 * .13), 1.0), MF, rot=(0, pd, yd))
+                if q in (0, 3) and Rf.random() < .75:                                                             # little barbs along the torn edge
+                    dn = _unit(dd); seg(m, edge - dn * 1.0, edge + dn * Rf.uniform(3, 6) + u * .5, 1.6, .25, MS)
     # ---------------------------------------------------------------- fan fluke
     t, p, w, h = st[n]; f, s, u = frame(n)
     fl = math.sin(ph * TAU * 2) * 3 if not dead else 0
@@ -141,12 +160,12 @@ def leviathan(ph, atk, stage, beached=None):
         d = _unit(-f * math.cos(a) + s * math.sin(a))
         ln = 26 + 8 * math.cos(a * 1.4) + (R.uniform(-3, 2) if stage else 0)
         tip = p + d * ln + u * (fl * math.cos(a) - (3 if dead else 0)); tip[2] = max(1.0, tip[2])
-        bones.chain(m, [p, p + (tip - p) * .5 + u * 1.2, tip], 2.6, .4, 'lsteel', joints=False)
+        bones.chain(m, [p, p + (tip - p) * .5 + u * 1.2, tip], 2.6, .4, MS, joints=False)
         if prev is not None:
             c = (p + prev + tip) / 3; dd = (prev + tip) / 2 - p; L2 = np.linalg.norm(dd)
             yd = math.degrees(math.atan2(dd[1], dd[0]))
-            m.box(tuple(p + dd * .55), (L2 * .95, np.linalg.norm(tip - prev) * .7 + 1.5, .8), 'lfin', rot=(0, 0, yd))
-            if not dead and k % 2: seg(m, (prev + tip) / 2 - dd * .08, (prev + tip) / 2 + dd * .06, 2.0, .3, 'lember')
+            m.box(tuple(p + dd * .55), (L2 * .95, np.linalg.norm(tip - prev) * .7 + 1.5, .8), MF, rot=(0, 0, yd))
+            if not dead and k % 2: seg(m, (prev + tip) / 2 - dd * .08, (prev + tip) / 2 + dd * .06, 2.0, .3, MEM)
         prev = tip
     # ---------------------------------------------------------------- armoured skull with three horns
     t, p, w, h = st[0]; f, s, u = frame(0)
@@ -154,21 +173,21 @@ def leviathan(ph, atk, stage, beached=None):
     eyem = 'void' if dead else 'leye'
     i0 = len(m.prims); org = p - f * 7 + V(0, 0, 2 + lift * .3)
     with m.group(tuple(org), rz=yd, ry=(-8 if atk and not dead else (6 if dead else 0))):
-        m.sphere((10, 0, 4), (30, 25, 19), 'lskull')                               # cranium
-        bones.limb(m, (16, 0, 4), (40, 0, 0), 19, 3.5, 'lskull')                    # tapering snout
-        bones.limb(m, (12, 0, -4), (34, 0, -3.5), 14, 3, 'lsteel')                  # lower jaw
-        m.box((22, 0, 12.5), (26, 2.4, 2.4), 'lhorn', rot=(0, 10, 0))               # midline ridge
+        m.sphere((10, 0, 4), (30, 25, 19), MK)                               # cranium
+        bones.limb(m, (16, 0, 4), (40, 0, 0), 19, 3.5, MK)                    # tapering snout
+        bones.limb(m, (12, 0, -4), (34, 0, -3.5), 14, 3, MS)                  # lower jaw
+        m.box((22, 0, 12.5), (26, 2.4, 2.4), MH, rot=(0, 10, 0))               # midline ridge
         for sd in (1, -1):
-            m.box((15, sd * 5.0, 11.5), (14, 5.0, 2.2), 'lskull', rot=(sd * -14, 6, sd * -8))   # brow plates
+            m.box((15, sd * 5.0, 11.5), (14, 5.0, 2.2), MK, rot=(sd * -14, 6, sd * -8))   # brow plates
             m.sphere((20.0, sd * 9.6, 8.4), 6.0, 'void')                                    # socket
             m.sphere((21.4, sd * 10.2, 8.9), 4.2, eyem)                                     # eye
             for k in range(3):                                                              # spiky cheek fringe
                 b0 = V(4 - k * 5, sd * 11.5, 1 - k)
-                seg(m, b0, b0 + V(-7, sd * 6, -1 + k), 3.4, .3, 'lsteel')
+                seg(m, b0, b0 + V(-7, sd * 6, -1 + k), 3.4, .3, MS)
             pts = bones.bez((4, sd * 9, 12), (-2, sd * 21, 22), (10, sd * 23, 38), 7)          # curved side horns
-            bones.chain(m, pts, 5.0, .6, 'lhorn', joints=False)
+            bones.chain(m, pts, 5.0, .6, MH, joints=False)
         pts = bones.bez((10, 0, 14), (14, 0, 30), (27, 0, 41), 7)                             # long central horn
-        bones.chain(m, pts, 5.4, .6, 'lhorn', joints=False)
+        bones.chain(m, pts, 5.4, .6, MH, joints=False)
         m.point('eye', (21.4, 0, 8.9))
     K = 1.3; org = np.array(org, float)
     for pr in m.prims[i0:]: pr.pos = org + (pr.pos - org) * K; pr.size = pr.size * K
