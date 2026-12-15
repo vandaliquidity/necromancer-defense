@@ -56,8 +56,14 @@
  const heroOk=()=>bakedOn()&&B.hero&&!window.necroOff&&!/necro=0/.test(location.search);
  api.heroModel=u=>{if(!u||u!==(typeof G!=='undefined'&&G.hero)||!heroOk())return false;const H=B.hero;return !!api.IMG[H.files[heroForm(u)]];};
  api.heroForm=heroForm;
+ // v3: the sprite is drawn H.vs (1.5x) larger than the r0 footprint; the hitbox/radius stay put. Bars and the Lv tag sit above the
+ // model's real top (crown and horns included); the cast glow sits on the staff orb of the cast cell for the drawn heading.
+ api.heroTop=u=>{const H=B.hero;return Math.max(u.r,(H.ay/H.P)*(u.r/H.r0)*(H.vs||1)-u.r*.35+3);};
+ api.heroOrb=u=>{if(!api.heroModel(u))return null;const H=B.hero,o=H.orb;if(!o)return null;const k=(u.r/H.r0)*(H.vs||1),a=dir32(u.face)/H.dirs*Math.PI*2,c=Math.cos(a),sn=Math.sin(a);
+  return [u.x+(c*o[0]-sn*o[1])*k,u.y+u.r*.35+(sn*o[0]+c*o[1]-.66913*o[2])*k,k];};
+ if(typeof uTop==='function'){const _ut=uTop;uTop=function(u){return u&&u.utype==='hero'&&api.heroModel(u)?api.heroTop(u):_ut(u);};}
  function drawHero(x,y,r,face,fr,o){const H=B.hero,u=G.hero,f=H.files[heroForm(u)],im=img(f);if(!im)return false;
-  api.lastHeroFile=f;const s=(r/H.r0)/H.P,di=dir32(face),walkN=H.walk;
+  api.lastHeroFile=f;const s=(r/H.r0)*(H.vs||1)/H.P,di=dir32(face),walkN=H.walk;
   const c=fr>=4?H.nc-1:Math.floor((((u&&u.anim)||0)*2/4)%1*walkN+walkN)%walkN;
   const [sx,sy]=cell(H,di*H.nc+c),dx=x-H.ax*s,dy=y+r*.35-H.ay*s-((o&&o.lift)||0),w=H.w*s,h=H.h*s;
   ctx.drawImage(im,sx,sy,H.w,H.h,dx,dy,w,h);

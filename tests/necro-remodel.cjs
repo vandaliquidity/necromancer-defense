@@ -35,7 +35,14 @@ const SCENE=`(()=>{newGame(false,4242);startGame(60,48);tutStop(true);G.paused=t
   // 4. only the active form stays resident (others are evicted by the shared idle timer; at most two during a switch)
   const res=await p.evaluate(()=>Object.keys(__baked2.IMG).filter(k=>/^necro_/.test(k)).length);assert(res>=1&&res<=4);
   console.log('PASS Resident necro atlases right after sweeping all 4 forms: '+res+' (idle eviction drops the unused ones after 25 s)');
-  // 5. officer overlay is bypassed when the model is active
+  // 4b. v3 scale: sprite 1.5x, hitbox unchanged, bars above the crown/horns, cast glow on the staff orb
+  const sc=await p.evaluate(()=>{const h=G.hero;h.level=21;recalcHero();render();const H=BAKED2.hero;const drawnH=H.ay*(h.r/H.r0)*H.vs/H.P;
+   h.castT=.4;const o=__baked2.heroOrb(h);h.castT=0;return {vs:H.vs,r:h.r,drawnH,top:uTop(h),modelTop:(H.ay/H.P)*(h.r/H.r0)*H.vs-h.r*.35,o,hx:h.x,hy:h.y};});
+  assert.equal(sc.vs,1.5);assert.equal(sc.r,11);assert(sc.drawnH>=70&&sc.drawnH<=95,'drawn height '+sc.drawnH);
+  assert(sc.top>=sc.modelTop,'bar sits above the model top');
+  assert(sc.o&&Math.abs(sc.o[0]-sc.hx)<40&&sc.o[1]<sc.hy,'orb glow above the hero near the staff');
+  console.log('PASS v3 scale '+sc.vs+'x (feet-to-top '+sc.drawnH.toFixed(0)+' px tall), radius 11 kept, bars at '+sc.top.toFixed(0)+' px >= model top '+sc.modelTop.toFixed(0)+', orb glow at the staff');
+
   const off=await p.evaluate(()=>{G.hero.level=13;recalcHero();const a=__baked2.heroModel(G.hero);window.necroOff=true;const b=__baked2.heroModel(G.hero);window.necroOff=false;return [a,b];});
   assert.deepEqual(off,[true,false]);console.log('PASS necroOff switch restores the previous sprite path');
   assert.deepEqual(p.errors,[]);await p.close();

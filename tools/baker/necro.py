@@ -24,7 +24,11 @@ TAU = math.tau
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.path.join(ROOT, 'assets', 'baked2')
 NDIR, WALK = 32, 6
-P = 2.7
+VS = 1.5          # on-screen scale of the hero sprite vs the r0 footprint (hitbox unchanged)
+PS = 2.0          # atlas px per screen px at gameplay zoom
+P = PS * VS       # atlas px per model unit
+GX, GY = 7.4, 10.4                      # staff foot (model units); kept forward so it clears the body facing west
+ORB_ACT = [GX + 5.6, GY + .4, 47.6]     # orb centre in the cast cell (runtime puts the cast glow there)
 R0 = 11.0
 BRIGHT = (1.3, 1.24, 1.26)
 
@@ -76,7 +80,7 @@ def m_leather2(ctx):
 
 
 for k, f in {'goldb': m_goldb, 'leather2': m_leather2, 'bonew': lambda c: materials.m_bone(c, '#f1e8d2', '#a89878'),
-             'veye': m_emit('#a058ff', 1.7), 'vspirit': m_emit('#38107a', 1.1), 'vskull': m_emit('#6428ee', 1.4)}.items():
+             'veye': m_emit('#8a4cff', 1.55), 'vspirit': m_emit('#6a2af0', 1.7), 'vskull': lambda c: materials.m_bone(c, '#e2d0ff', '#8064b8')}.items():
     MATS[k] = f
 materials.EMISSIVE.update({'veye', 'vspirit', 'vskull'})
 
@@ -120,7 +124,7 @@ def build(stage, ph, act=0):
     if stage <= 1:
         for s in (1, -1):
             f, l = walk(ph, s) if not act else ((.5 if s > 0 else -.5), 0)
-            H = V(0, s * 2.6, 13 + bob); F = V(f * 3.6 + .8, s * 3.1, l * 1.8 + 1.2)
+            H = V(0, s * 2.2, 13 + bob); F = V(f * 3.6 + .8, s * 2.7, l * 1.8 + 1.2)
             K = ik2(H, F, 7, 6.5, (1, 0, 0))
             seg(m, H, K, 3.0, 2.6, 'nrobe_d'); seg(m, K, F + V(0, 0, 1.2), 3.0, 2.6, 'leather')
             ball(m, K + V(.3, 0, 0), 3.3, 'leather2')                                   # boot cuff
@@ -128,8 +132,8 @@ def build(stage, ph, act=0):
             m.box(tuple(F + V(4.0, 0, -.5)), (1.6, 2.4, 1.8), 'leather2')
     # ---------------------------------------------------------------- robe / spirit body
     if stage in (0, 1):
-        m.cone((0, 0, 12.5 + bob * .3), 9.5, 9, .9, 'nrobe_d')                            # under-robe
-        skirt(m, ph, 17 + bob * .3, 5.4, 8.4, 7.0, 11, 'nrobe', gap=.62, seed=11 + stage)
+        m.cone((0, 0, 12.5 + bob * .3), 8.0, 9, .9, 'nrobe_d')                            # under-robe
+        skirt(m, ph, 17 + bob * .3, 4.6, 6.9, 6.6, 11, 'nrobe', gap=.66, seed=11 + stage, tip=(1.8, 3.8))
         if stage == 1:                                                                    # gold-trimmed tabard in the front opening
             m.box((6.4, 0, 9.6), (.9, 5.0, 11.5), 'nrobe_d', rot=(0, -9, 0))
             for s in (1, -1): m.box((6.6, s * 2.6, 9.6), (.9, .9, 11.5), 'goldb', rot=(0, -9, 0))
@@ -137,14 +141,14 @@ def build(stage, ph, act=0):
             seg(m, V(7.3, 0, 4.0), V(7.8, 0, 1.6), 3.4, .3, 'nrobe_d')
             m.box((6.7, 0, 9.0), (.8, 1.0, 5.0), 'goldb', rot=(0, -9, 0))
     elif stage == 2:
-        skirt(m, ph, 16 + bob * .3, 5.4, 7.2, 9.5, 9, 'nrobe_d', tipmat='vflame', seed=21, tip=(2.0, 4.2))
-        seg(m, V(0, 0, 15.5 + bob), V(-1.6, 0, 1.4), 9.6, .8, 'vspirit')                # spirit body tapering to a point
+        skirt(m, ph, 16.5 + bob * .3, 5.2, 6.8, 12.6, 9, 'nrobe_d', tipmat='vflame', gap=1.0, seed=21, jag=1.6, tip=(1.6, 3.0))
+        seg(m, V(.6, 0, 17 + bob), V(-1.0, 0, 3.0), 15.0, 5.0, 'vspirit'); seg(m, V(-1.4, 0, 3.4), V(-3.0, .6, -.2), 4.4, .6, 'vflame')                # spirit body tapering to a point
         for i in range(8):                                                                 # wisps
-            a = i / 8 * TAU + .3; fl = math.sin(ph * TAU * 2 + i * 1.7) * 1.3
-            r0, r1 = 3.4, 6.0 + (i % 3) * 1.4
+            a = i / 8 * TAU + .3 + (.5 if abs(((i / 8 * TAU + .3 + math.pi) % TAU) - math.pi) < .7 else 0); fl = math.sin(ph * TAU * 2 + i * 1.7) * 1.3
+            r0, r1 = 5.0, 8.4 + (i % 3) * 1.6
             p0 = V(math.cos(a) * r0, math.sin(a) * r0, 10 + bob); p1 = V(math.cos(a) * r1 - 1.0, math.sin(a) * r1 + fl, 4.2 - (i % 3) * 1.1)
             p2 = p1 + V(-1.4 + math.cos(a + 1.2) * 1.6, math.sin(a + 1.2) * 1.6, -2.2)
-            seg(m, p0, p1, 3.0, 1.4, 'vflame'); seg(m, p1, p2, 1.4, .2, 'vflame')
+            seg(m, p0, p1, 4.4, 2.0, 'vflame'); seg(m, p1, p2, 2.0, .2, 'vflame')
     else:
         m.cone((0, 0, 9 + bob * .3), 15, 18, .7, 'nrobe_d')                               # under-robe to the ground
         skirt(m, ph, 19 + bob * .3, 6.0, 10.6, 1.4, 13, 'nrobe', tipmat='vflame', gap=.4, seed=31, jag=2.0, tip=(1.4, 3.2))
@@ -156,22 +160,23 @@ def build(stage, ph, act=0):
         m.sphere((7.9, 0, 15.0), (1.4, 2.2, 3.4), 'vgem')
     # ---------------------------------------------------------------- torso
     with m.group((0, 0, bob), ry=2 if not act else -3):
-        m.cone((0, 0, 22.2), 11.0, 9.5, 1.12, 'nrobe_d')
+        m.cone((0, 0, 22.2), 9.6 if stage < 2 else 11.0, 9.5, 1.12, 'nrobe_d')
         if stage == 0: m.box((4.6, 0, 22.0), (1.6, 5.4, 9.0), 'nrobe', rot=(0, -6, 0))
         if stage in (0, 1):
-            m.cyl((0, 0, 15.6), 11.6, 2.0, 'leather')                                      # belt
-            if stage == 0: m.box((5.8, 0, 15.6), (1.2, 2.4, 2.2), 'goldb')
-            m.box((0.8, -6.0, 12.6), (4.4, 3.2, 4.8), 'leather2')                          # satchel on the left hip
-            m.box((1.0, -6.4, 14.4), (4.6, 2.6, 1.6), 'leather')
-            m.box((2.6, -7.6, 13.4), (.8, .6, .9), 'goldb')
+            m.cyl((0, 0, 15.6), 10.0, 2.2, 'leather2')                                     # belt
+            if stage == 0: m.box((5.1, 0, 15.6), (1.4, 2.8, 2.6), 'goldb')
+            m.box((1.4, -5.6, 12.2), (5.0, 3.0, 5.2), 'leather2')                          # satchel on the left hip
+            m.box((1.6, -6.0, 14.4), (5.2, 2.6, 1.8), 'leather')
+            m.box((3.6, -6.4, 13.2), (1.0, .8, 1.2), 'goldb')
             m.box((1.4, 0, 22.3), (1.0, 12.6, 1.3), 'leather', rot=(-34, 0, 0))           # strap
         if stage == 1:
-            m.box((4.9, 0, 22.0), (1.4, 1.8, 9.0), 'goldb')                               # gold ribcage chestplate
-            for z, w in ((19.4, 6.0), (21.4, 7.2), (23.4, 7.6), (25.4, 6.6)):
+            m.box((4.3, 0, 22.0), (1.6, 6.8, 9.4), 'void')                                  # dark chest behind the ribs
+            m.box((4.9, 0, 22.0), (1.6, 1.8, 9.4), 'goldb')                               # gold ribcage chestplate
+            for z, w in ((18.8, 5.6), (20.9, 7.0), (23.0, 7.4), (25.1, 6.6)):
                 for s in (1, -1):
-                    m.box((4.3, s * w * .34, z), (1.3, w * .62, 1.1), 'goldb', rot=(s * -14, 0, 0))
+                    m.box((4.9, s * w * .34, z), (1.4, w * .64, 1.2), 'goldb', rot=(s * -16, 0, 0))
             m.box((5.0, 0, 27.0), (1.2, 8.6, 1.8), 'goldb')
-            skull(m, (6.3, 0, 15.4), .52, 0, 'vgem', 'bonew')                              # skull buckle
+            skull(m, (5.8, 0, 15.2), .78, 0, 'vgem', 'bonew')                               # skull buckle
         if stage >= 2:
             m.sphere((2.2, 0, 23.4), (3.8, 4.4, 5.4), 'vflame')                            # glowing chest
             for z, w in ((19.8, 4.2), (22.0, 4.8), (24.2, 4.8), (26.0, 4.2)):
@@ -187,7 +192,7 @@ def build(stage, ph, act=0):
             m.box((5.2, 0, 17.4), (1.0, 3.0, 3.0), 'vgem', rot=(45, 0, 0))
         # ---------------------------------------------------------------- shoulders
         if stage == 0:
-            skirt(m, 0, 29.5, 3.6, 8.2, 23.5, 10, 'nrobe', seed=5, jag=1.6, tip=(1.0, 2.2))  # hood capelet
+            skirt(m, 0, 29.5, 3.4, 7.2, 23.8, 10, 'nrobe', seed=5, jag=1.6, tip=(1.0, 2.2))  # hood capelet
         for s in (1, -1):
             if stage == 1:
                 m.sphere((0, s * 6.4, 27.4), (6.4, 6.0, 4.2), 'goldb')
@@ -212,12 +217,12 @@ def build(stage, ph, act=0):
             m.sphere((3.6, 0, 1.6), (4.0, 5.6, 4.2), 'void')                              # brow shadow
             m.sphere((4.4, 0, -1.6), (2.4, 3.6, 3.4), 'pale')                             # lit lower face
             for s in (1, -1):
-                m.sphere((5.9, s * 1.3, .2), 2.0, 'veye')
+                m.sphere((5.9, s * 1.5, .2), 2.2, 'veye')
                 m.box((3.6, s * 3.1, -2.4), (2.2, 1.3, 5.2), 'hair', rot=(0, 0, s * 16))  # white hair framing the face
                 m.box((2.6, s * 3.0, -5.6), (1.6, 1.1, 3.4), 'hair')
             m.box((5.2, 0, 4.4), (.8, 5.8, 1.3), 'nrobe_d')
         else:
-            for s in (1, -1): m.sphere((5.1, s * 1.35, .5), 2.0, 'veye')
+            for s in (1, -1): m.sphere((5.2, s * 1.5, .5), 2.2, 'veye')
             m.sphere((3.6, 0, 1.9), (2.0, 4.6, .9), 'void')                                # brow
             for i, y in enumerate((-4.4, -2.6, -.8, 1.0, 2.8, 4.4)):                       # long white hair swept back and down
                 sway = math.sin(ph * TAU + i) * 1.0
@@ -249,7 +254,7 @@ def build(stage, ph, act=0):
     # ---------------------------------------------------------------- staff (right hand) held off the body
     S_r = V(0, 5.6, 26.6 + bob); S_l = V(0, -5.6, 26.6 + bob)
     sleeve = 'nrobe' if stage != 2 else 'nrobe_d'
-    gx, gy = 4.6, 11.0
+    gx, gy = GX, GY
     staff_base = V(gx, gy, 0.0); staff_top = V(gx, gy, 44.0)
     hand_r = V(gx, gy - .4, 22.0)
     if act: staff_base = V(gx - 3.0, gy, 0.0); staff_top = V(gx + 5.0, gy + .4, 43.0); hand_r = V(gx + 1.0, gy - .3, 24.5)
@@ -293,18 +298,23 @@ def build(stage, ph, act=0):
             top = V(-6.2, y, 13.0 + bob); tip = V(-7.6 + fl, y * 1.15, max(.4, 8.0 - (i % 3) * 2.2))
             seg(m, top, tip, 3.2, .3, 'vflame')
         for k in range(3):                                                                # three orbiting violet flame skulls
-            a = ph * TAU / 3 + k * TAU / 3 + .6
-            p = V(math.cos(a) * 11.2, math.sin(a) * 11.2, 33.0 + 3.0 * math.sin(a * 2 + k))
+            a = ph * TAU / 3 + k * TAU / 3 + 1.05
+            p = V(math.cos(a) * 12.4, math.sin(a) * 12.4, 37.0 + 3.0 * math.sin(a * 2 + k))
             tg = V(-math.sin(a), math.cos(a), 0)
-            skull(m, tuple(p), .52, math.degrees(a) + 90, 'void', 'vskull')
-            seg(m, p - tg * 1.6, p - tg * 6.0 + V(0, 0, .8), 3.0, .3, 'vflame')
+            m.sphere(tuple(p - tg * 1.2), 5.6, 'vflame')
+            skull(m, tuple(p), .85, math.degrees(a) + 90, 'vgem', 'vskull')
+            seg(m, p - tg * 2.4, p - tg * 8.0 + V(0, 0, 1.2), 4.6, .3, 'vflame')
     elif stage == 3:
-        skirt(m, ph, 28.5 + bob, 5.6, 14.0, 2.4, 12, 'nrobe_d', tipmat='vflame', seed=37, jag=2.6, arc=(math.pi * .42, math.pi * 1.58), tip=(3.0, 6.0), tipall=True)
+        skirt(m, ph, 28.5 + bob, 5.6, 16.5, 2.4, 14, 'nrobe_d', tipmat='vflame', seed=37, jag=2.6, arc=(math.pi * .34, math.pi * 1.66), tip=(3.6, 7.0), tipall=True)
         for s in (1, -1):                                                                 # flame-tattered cloak edges
-            for j in range(4):
-                a = math.pi * (1 - s * .56); zz = 24 - j * 5.5 + bob; rr = 8.6 + j * 2.0; fl = math.sin(ph * TAU * 2 + j * 1.3 + s) * 1.0
+            for j in range(6):
+                a = math.pi * (1 - s * .62); zz = 26 - j * 4.4 + bob; rr = 8.0 + j * 1.8; fl = math.sin(ph * TAU * 2 + j * 1.3 + s) * 1.0
                 p0 = V(math.cos(a) * rr, math.sin(a) * rr, zz)
-                seg(m, p0, p0 + V(-1.4 + fl * .4, s * 4.6, -3.0 + fl), 3.4, .3, 'vflame')
+                seg(m, p0, p0 + V(-2.0 + fl * .4, s * (6.0 + j * .6), -2.4 + fl), 4.2, .3, 'vflame')
+            for j in range(5):                                                            # flames flaring off the back
+                a = math.pi + (j - 2) * .38; fl = math.sin(ph * TAU * 2 + j * 1.9) * 1.2
+                p0 = V(math.cos(a) * 13.0, math.sin(a) * 13.0, 9 + (j % 2) * 5 + bob)
+                seg(m, p0, p0 + V(math.cos(a) * 6.0, math.sin(a) * 6.0 + fl, 1.5 + fl), 4.0, .3, 'vflame')
     else:
         m.box((-5.2, 0, 21 + bob), (1.0, 11.5, 11), 'nrobe_d', rot=(0, 10 + sw, 0))
     return m
@@ -319,12 +329,12 @@ def pix(img):
     from scipy.ndimage import gaussian_filter, binary_dilation
     a = img[..., 3].astype(float) / 255; rgb = img[..., :3].astype(float)
     body = a > .7
-    bl = gaussian_filter(rgb, (P * .7, P * .7, 0))
+    bl = gaussian_filter(rgb, (PS * .7, PS * .7, 0))
     rgb = rgb + .85 * (rgb - bl)
     lum = (rgb @ np.array([.3, .59, .11]))[..., None]
     rgb = np.clip(lum + (rgb - lum) * 1.1, 0, 255)
     a2 = np.where(body, 1.0, a)
-    r = int(round(P)); yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
+    r = int(round(PS)); yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
     ol = binary_dilation(body, structure=(xx * xx + yy * yy) <= r * r + .5) & ~body
     rgb[ol] = OUTLINE; a2[ol] = .94
     return np.dstack([rgb, a2 * 255]).round().astype(np.uint8)
@@ -359,7 +369,7 @@ def bake():
     from bake2 import grid, crop_box, write_manifest
     baker.ensure_tracer(); os.makedirs(OUT, exist_ok=True)
     bb, box = hero_box(); x0, y0, W, H = box; nc = WALK + 1
-    meta = dict(P=P, w=W, h=H, ax=round(-x0 * P, 2), ay=round(-y0 * P, 2), nc=nc, walk=WALK, dirs=NDIR, stages=4, r0=R0, files=[], top=round(-bb[2], 1))
+    meta = dict(vs=VS, orb=ORB_ACT, P=P, w=W, h=H, ax=round(-x0 * P, 2), ay=round(-y0 * P, 2), nc=nc, walk=WALK, dirs=NDIR, stages=4, r0=R0, files=[], top=round(-bb[2], 1))
     allf = []
     with Pool(int(os.environ.get('BAKE_JOBS', '8'))) as pool:
         for st in range(4):
@@ -392,7 +402,7 @@ def preview(path, stages, heads=tuple(int(x) for x in os.environ.get('HEADS', '0
     a = S[..., 3:4] / 255.0
     out = (S[..., :3] * a + bg * (1 - a)).astype(np.uint8)
     Image.fromarray(out).save(path); print('preview', path, out.shape)
-    im = Image.fromarray(out); one = im.resize((int(im.width / P), int(im.height / P)), Image.BOX)
+    im = Image.fromarray(out); one = im.resize((int(im.width / PS), int(im.height / PS)), Image.BOX)
     one.resize((one.width * 3, one.height * 3), Image.NEAREST).save(path.replace('.png', '_1x3.png'))
 
 
