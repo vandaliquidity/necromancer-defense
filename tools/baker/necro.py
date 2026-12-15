@@ -24,7 +24,7 @@ TAU = math.tau
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.path.join(ROOT, 'assets', 'baked2')
 NDIR, WALK = 32, 6
-P = 3.0
+P = 2.7
 R0 = 11.0
 BRIGHT = (1.3, 1.24, 1.26)
 
@@ -32,12 +32,12 @@ BRIGHT = (1.3, 1.24, 1.26)
 def m_nrobe(ctx):
     n = len(ctx['P']); Pp = ctx['P']; g = fbm(Pp * np.array([.5, .5, .9]), 3, 401)
     fold = .82 + .18 * np.sin(Pp[:, 1] * 1.6 + 2.5 * g)
-    return col('#55308a', n) * (.55 + .8 * g * fold)[:, None], None, None
+    return col('#34175f', n) * (.45 + .75 * g * fold)[:, None], None, None
 
 
 def m_nrobe_d(ctx):
     n = len(ctx['P']); Pp = ctx['P']; g = fbm(Pp * .6, 3, 402)
-    return col('#2a1540', n) * (.5 + .9 * g)[:, None], None, None
+    return col('#21102f', n) * (.45 + .8 * g)[:, None], None, None
 
 
 def m_leather(ctx):
@@ -52,7 +52,7 @@ def m_hair(ctx):
 
 def m_pale(ctx):
     n = len(ctx['P']); g = fbm(ctx['P'] * .8, 3, 405)
-    return mix(col('#6a5a68', n), col('#b8a6ae', n), g), None, None
+    return mix(col('#b9a7b4', n), col('#f3e9ee', n), g), None, None
 
 
 def m_goldn(ctx):
@@ -65,8 +65,24 @@ def m_wood(ctx):
     return mix(col('#1e1428', n), col('#4b3552', n), g), None, None
 
 
+def m_goldb(ctx):
+    n = len(ctx['P']); g = fbm(ctx['P'] * .7, 3, 409)
+    return mix(col('#7a4f0c', n), col('#ffd866', n), np.clip(.35 + .9 * g, 0, 1)), col('#ffb020', n) * .05, None
+
+
+def m_leather2(ctx):
+    n = len(ctx['P']); g = fbm(ctx['P'] * .9, 3, 410)
+    return mix(col('#5a3a22', n), col('#a8784a', n), g), None, None
+
+
+for k, f in {'goldb': m_goldb, 'leather2': m_leather2, 'bonew': lambda c: materials.m_bone(c, '#f1e8d2', '#a89878'),
+             'veye': m_emit('#a058ff', 1.7), 'vspirit': m_emit('#38107a', 1.1), 'vskull': m_emit('#6428ee', 1.4)}.items():
+    MATS[k] = f
+materials.EMISSIVE.update({'veye', 'vspirit', 'vskull'})
+
+
 for k, f in {'nrobe': m_nrobe, 'nrobe_d': m_nrobe_d, 'leather': m_leather, 'hair': m_hair, 'pale': m_pale, 'goldn': m_goldn,
-             'staffw': m_wood, 'vflame': m_emit('#8f35ff', 2.5), 'vgem': m_emit('#b56bff', 3.0)}.items():
+             'staffw': m_wood, 'vflame': m_emit('#5a1ee6', 1.55), 'vgem': m_emit('#6a2aff', 1.6)}.items():
     MATS[k] = f
 materials.EMISSIVE.update({'vflame', 'vgem'})
 
@@ -77,191 +93,241 @@ def L(a, b, d0, d1, mat): bones.limb(Model_ref[0], tuple(a), tuple(b), d0, d1, m
 Model_ref = [None]
 
 
+def skirt(m, ph, z_top, r_top, r_bot, z_hem, n, mat, tipmat=None, gap=0.0, seed=0, jag=2.6, arc=None, tip=(1.6, 3.6), tipall=False):
+    """ragged robe: n tapered cloth strips from a ring at z_top down to a jagged hem, each ending in two pointed tatters.
+    gap leaves the front (+x) open so the legs/tabard show; arc=(a0,a1) limits the strips to a sector (cloaks)."""
+    import random
+    R = random.Random(seed)
+    for i in range(n):
+        a = (arc[0] + (arc[1] - arc[0]) * (i + .5) / n) if arc else i / n * TAU
+        if gap and abs(((a + math.pi) % TAU) - math.pi) < gap: continue
+        ca, sa = math.cos(a), math.sin(a); sway = math.sin(ph * TAU + i * 1.3) * .7
+        zh = z_hem + R.uniform(-jag * .35, jag)
+        top = V(ca * r_top, sa * r_top, z_top); bot = V(ca * r_bot - sway * .5, sa * r_bot, zh)
+        w = TAU * r_bot / (n if not arc else n * TAU / (arc[1] - arc[0])) * 1.3
+        seg(m, top, bot, max(1.6, TAU * r_top / n * 1.4), w, mat)
+        for k, sgn in enumerate((-1, 1)):
+            off = V(-sa * sgn * w * .28, ca * sgn * w * .28, 0); ln = R.uniform(*tip)
+            seg(m, bot + off, bot + off + V(ca * .9, sa * .9, -ln), w * .55, .2, (tipmat if (tipmat and (tipall or (i + k) % 2 == 0)) else mat))
+
+
 def build(stage, ph, act=0):
     m = Model('necro%d' % stage); Model_ref[0] = m
     bob = .5 * math.cos(ph * 2 * TAU) if not act else .2
     sw = math.sin(ph * TAU)
     hooded = stage < 2
-    cz = 0.0
-    # ---------------------------------------------------------------- lower body
+    # ---------------------------------------------------------------- legs and boots (stages 1-2 of the art)
     if stage <= 1:
         for s in (1, -1):
             f, l = walk(ph, s) if not act else ((.5 if s > 0 else -.5), 0)
-            H = V(0, s * 2.4, 13 + bob); F = V(f * 3.4, s * 2.7, l * 1.8 + 1.4)
+            H = V(0, s * 2.6, 13 + bob); F = V(f * 3.6 + .8, s * 3.1, l * 1.8 + 1.2)
             K = ik2(H, F, 7, 6.5, (1, 0, 0))
-            seg(m, H, K, 3.0, 2.6, 'nrobe_d'); seg(m, K, F + V(0, 0, 1), 2.6, 2.2, 'leather')
-            m.box(tuple(F + V(1.6, 0, 0)), (6.4, 3.2, 3.0), 'leather')
-            m.box(tuple(F + V(4.4, 0, -.3)), (1.6, 2.6, 2.0), 'leather')
-    # ---------------------------------------------------------------- robe / flames
-    hem = 3.5 if stage < 3 else 0.6
+            seg(m, H, K, 3.0, 2.6, 'nrobe_d'); seg(m, K, F + V(0, 0, 1.2), 3.0, 2.6, 'leather')
+            ball(m, K + V(.3, 0, 0), 3.3, 'leather2')                                   # boot cuff
+            m.box(tuple(F + V(1.4, 0, -.2)), (5.8, 3.0, 2.6), 'leather')
+            m.box(tuple(F + V(4.0, 0, -.5)), (1.6, 2.4, 1.8), 'leather2')
+    # ---------------------------------------------------------------- robe / spirit body
     if stage in (0, 1):
-        m.cone((0, 0, 15 + bob * .3), 17.5, 23, .5, 'nrobe')
-        for i in range(10):
-            a = i / 10 * TAU; sway = math.sin(ph * TAU + i * 1.3) * 1.1
-            x, y = math.cos(a) * 8.4, math.sin(a) * 8.4
-            m.box((x * 1.03, y * 1.03, hem + 0.6 + (i % 3) * .5), (2.8, 3.4, 3.6 + (i % 4)), 'nrobe_d', rot=(0, 8 + sway * 8, math.degrees(a)))
+        m.cone((0, 0, 12.5 + bob * .3), 9.5, 9, .9, 'nrobe_d')                            # under-robe
+        skirt(m, ph, 17 + bob * .3, 5.4, 8.4, 7.0, 11, 'nrobe', gap=.62, seed=11 + stage)
+        if stage == 1:                                                                    # gold-trimmed tabard in the front opening
+            m.box((6.4, 0, 9.6), (.9, 5.0, 11.5), 'nrobe_d', rot=(0, -9, 0))
+            for s in (1, -1): m.box((6.6, s * 2.6, 9.6), (.9, .9, 11.5), 'goldb', rot=(0, -9, 0))
+            m.box((7.2, 0, 4.4), (.9, 5.8, 1.0), 'goldb')
+            seg(m, V(7.3, 0, 4.0), V(7.8, 0, 1.6), 3.4, .3, 'nrobe_d')
+            m.box((6.7, 0, 9.0), (.8, 1.0, 5.0), 'goldb', rot=(0, -9, 0))
     elif stage == 2:
-        m.cone((0, 0, 19 + bob * .3), 12, 14, .55, 'nrobe_d')
-        # spirit flames in place of legs and hem
-        for i in range(11):
-            a = i / 11 * TAU + .2; r = 3.2 + (i % 3) * 1.8; fl = math.sin(ph * TAU * 2 + i * 1.7) * 1.2
-            top = V(math.cos(a) * r, math.sin(a) * r, 13 + bob)
-            tip = V(math.cos(a) * (r + 2.6) - 1.5, math.sin(a) * (r + 2.6) + fl, 0.5 + (i % 4) * 1.3)
-            seg(m, top, tip, 5.2 - (i % 3) * .6, .5, 'vflame')
-        m.cone((0, 0, 9), 10, 9, .35, 'nrobe_d')
+        skirt(m, ph, 16 + bob * .3, 5.4, 7.2, 9.5, 9, 'nrobe_d', tipmat='vflame', seed=21, tip=(2.0, 4.2))
+        seg(m, V(0, 0, 15.5 + bob), V(-1.6, 0, 1.4), 9.6, .8, 'vspirit')                # spirit body tapering to a point
+        for i in range(8):                                                                 # wisps
+            a = i / 8 * TAU + .3; fl = math.sin(ph * TAU * 2 + i * 1.7) * 1.3
+            r0, r1 = 3.4, 6.0 + (i % 3) * 1.4
+            p0 = V(math.cos(a) * r0, math.sin(a) * r0, 10 + bob); p1 = V(math.cos(a) * r1 - 1.0, math.sin(a) * r1 + fl, 4.2 - (i % 3) * 1.1)
+            p2 = p1 + V(-1.4 + math.cos(a + 1.2) * 1.6, math.sin(a + 1.2) * 1.6, -2.2)
+            seg(m, p0, p1, 3.0, 1.4, 'vflame'); seg(m, p1, p2, 1.4, .2, 'vflame')
     else:
-        m.cone((0, 0, 14.5 + bob * .3), 21, 29, .46, 'nrobe')
-        m.box((6.4, 0, 14), (1.2, 6.5, 26), 'nrobe_d')                      # tabard
-        for s in (1, -1): m.box((6.7, s * 3.4, 14), (.9, 1.0, 26), 'goldn')  # gold trim
-        m.box((6.9, 0, 3.2), (1.0, 8.4, 1.2), 'goldn')
-        for i in range(12):
-            a = i / 12 * TAU; sway = math.sin(ph * TAU + i * 1.1) * 1.0
-            x, y = math.cos(a) * 10.4, math.sin(a) * 10.4
-            m.box((x, y, 2.2 + (i % 3) * .6), (3.0, 3.6, 4.4 + (i % 4)), 'nrobe_d', rot=(0, 8 + sway * 8, math.degrees(a)))
-        for i in range(9):   # violet flame hem
-            a = (i / 9 - .5) * 3.6 + math.pi; fl = math.sin(ph * TAU * 2 + i * 1.9) * 1.4
-            top = V(math.cos(a) * 9.6, math.sin(a) * 9.6, 5); tip = V(math.cos(a) * 11.6 - 1, math.sin(a) * 11.6 + fl, .4 + (i % 3))
-            seg(m, top, tip, 3.4, .5, 'vflame')
+        m.cone((0, 0, 9 + bob * .3), 15, 18, .7, 'nrobe_d')                               # under-robe to the ground
+        skirt(m, ph, 19 + bob * .3, 6.0, 10.6, 1.4, 13, 'nrobe', tipmat='vflame', gap=.4, seed=31, jag=2.0, tip=(1.4, 3.2))
+        # long gold-trimmed tabard down the front
+        m.box((7.4, 0, 9.8), (1.0, 6.0, 19.0), 'nrobe_d', rot=(0, -12, 0))
+        for s in (1, -1): m.box((7.6, s * 3.1, 9.8), (1.0, 1.0, 19.0), 'goldb', rot=(0, -12, 0))
+        m.box((7.8, 0, 11.0), (.9, 1.2, 12.0), 'goldb', rot=(0, -12, 0))
+        m.box((9.3, 0, 1.2), (1.0, 7.0, 1.2), 'goldb')
+        m.sphere((7.9, 0, 15.0), (1.4, 2.2, 3.4), 'vgem')
     # ---------------------------------------------------------------- torso
     with m.group((0, 0, bob), ry=2 if not act else -3):
-        m.cone((0, 0, 22.2), 11.2, 9.5, 1.12, 'nrobe_d' if stage != 2 else 'nrobe_d')
+        m.cone((0, 0, 22.2), 11.0, 9.5, 1.12, 'nrobe_d')
+        if stage == 0: m.box((4.6, 0, 22.0), (1.6, 5.4, 9.0), 'nrobe', rot=(0, -6, 0))
         if stage in (0, 1):
-            m.cyl((0, 0, 15.3), 11.4, 2.0, 'leather')                       # belt
-            m.box((5.7, 0, 15.3), (1.2, 2.6, 2.4), 'goldn')
-            m.box((0.4, -5.3, 12.4), (3.6, 2.8, 4.2), 'leather')             # satchel (left hip)
-            m.box((0.4, -5.3, 14.6), (3.8, 3.0, 1.2), 'leather')
-            m.box((1.4, 0, 22.3), (1.0, 12.6, 1.3), 'leather', rot=(-34, 0, 0))   # strap
+            m.cyl((0, 0, 15.6), 11.6, 2.0, 'leather')                                      # belt
+            if stage == 0: m.box((5.8, 0, 15.6), (1.2, 2.4, 2.2), 'goldb')
+            m.box((0.8, -6.0, 12.6), (4.4, 3.2, 4.8), 'leather2')                          # satchel on the left hip
+            m.box((1.0, -6.4, 14.4), (4.6, 2.6, 1.6), 'leather')
+            m.box((2.6, -7.6, 13.4), (.8, .6, .9), 'goldb')
+            m.box((1.4, 0, 22.3), (1.0, 12.6, 1.3), 'leather', rot=(-34, 0, 0))           # strap
         if stage == 1:
-            # gold ribcage chestplate, skull buckle, gold-trimmed tabard
-            m.box((5.0, 0, 22.2), (1.4, 1.8, 9.0), 'goldn')
-            for z, w in ((19.6, 6.2), (21.6, 7.4), (23.6, 7.8), (25.6, 6.6)):
+            m.box((4.9, 0, 22.0), (1.4, 1.8, 9.0), 'goldb')                               # gold ribcage chestplate
+            for z, w in ((19.4, 6.0), (21.4, 7.2), (23.4, 7.6), (25.4, 6.6)):
                 for s in (1, -1):
-                    m.box((4.3, s * w * .34, z), (1.3, w * .66, 1.2), 'goldn', rot=(s * -12, 0, 0))
-            m.box((5.2, 0, 27.2), (1.2, 8.8, 1.8), 'goldn')
-            skull(m, (6.2, 0, 15.0), .46, 0, 'vgem')
-            m.box((5.6, 0, 9.6), (1.0, 6.4, 10.5), 'nrobe_d'); m.box((5.9, 0, 9.6), (.8, 1.0, 10.5), 'goldn')
-            m.box((6.0, 0, 4.4), (.9, 6.6, 1.1), 'goldn')
+                    m.box((4.3, s * w * .34, z), (1.3, w * .62, 1.1), 'goldb', rot=(s * -14, 0, 0))
+            m.box((5.0, 0, 27.0), (1.2, 8.6, 1.8), 'goldb')
+            skull(m, (6.3, 0, 15.4), .52, 0, 'vgem', 'bonew')                              # skull buckle
         if stage >= 2:
-            # exposed glowing ribcage in gold armour
-            m.sphere((2.2, 0, 23.5), (3.6, 4.2, 5.2), 'vflame')
-            for z, w, ry_ in ((19.8, 4.2, 4.4), (22.0, 4.8, 4.8), (24.2, 4.8, 4.8), (26.0, 4.2, 4.2)):
+            m.sphere((2.2, 0, 23.4), (3.8, 4.4, 5.4), 'vflame')                            # glowing chest
+            for z, w in ((19.8, 4.2), (22.0, 4.8), (24.2, 4.8), (26.0, 4.2)):
                 for s in (1, -1):
                     pts = [(1.2, s * 1.0, z), (3.8, s * w * .7, z + .5), (2.4, s * w * 1.12, z - .4), (-1.4, s * w * .9, z - .3)]
-                    bones.chain(m, pts, 1.25, .9, 'bone', joints=False)
-            bones.limb(m, (3.6, 0, 18.4), (3.6, 0, 27.4), 1.4, 1.1, 'bone')
-            m.cyl((0, 0, 15.2), 10.4, 2.4, 'goldn'); skull(m, (5.5, 0, 15.2), .46, 0, 'vgem')
+                    bones.chain(m, pts, 1.25, .9, 'bonew', joints=False)
+            bones.limb(m, (3.6, 0, 18.4), (3.6, 0, 27.4), 1.4, 1.1, 'bonew')
+            m.cyl((0, 0, 15.2), 10.6, 2.4, 'goldb'); skull(m, (5.6, 0, 15.2), .5, 0, 'vgem', 'bonew')
             for s in (1, -1):
-                m.box((0, s * 5.4, 28.4), (9.5, 3.0, 1.6), 'goldn', rot=(s * 14, 0, 0))   # gorget wings
-            m.box((-0.2, 0, 28.6), (8.6, 8.8, 1.5), 'goldn')
-            m.box((5.2, 0, 17.2), (1.0, 5.0, 3.4), 'goldn', rot=(0, 0, 0))
-        if stage == 3:
-            m.box((5.6, 0, 13.0), (.9, 7.0, 3.0), 'goldn')
-        # ---------------------------------------------------------------- pauldrons
+                m.box((0, s * 5.4, 28.4), (9.5, 3.0, 1.6), 'goldb', rot=(s * 14, 0, 0))
+                m.box((3.4, s * 3.6, 22.0), (1.0, 1.2, 9.0), 'goldb', rot=(s * 10, 0, 0))   # gold armour edges round the ribs
+            m.box((-0.2, 0, 28.6), (8.6, 8.8, 1.5), 'goldb')
+            m.box((5.2, 0, 17.4), (1.0, 3.0, 3.0), 'vgem', rot=(45, 0, 0))
+        # ---------------------------------------------------------------- shoulders
+        if stage == 0:
+            skirt(m, 0, 29.5, 3.6, 8.2, 23.5, 10, 'nrobe', seed=5, jag=1.6, tip=(1.0, 2.2))  # hood capelet
         for s in (1, -1):
             if stage == 1:
-                m.sphere((0, s * 6.4, 27.4), (6.6, 6.2, 4.6), 'goldn')
-                skull(m, (0.4, s * 8.0, 28.7), .95, s * 90, 'void')
+                m.sphere((0, s * 6.4, 27.4), (6.4, 6.0, 4.2), 'goldb')
+                skull(m, (0.4, s * 8.0, 29.0), 1.05, s * 90, 'void', 'bonew')
             elif stage == 2:
-                m.sphere((0, s * 6.6, 27.6), (7.6, 6.6, 4.4), 'goldn')
+                m.sphere((0, s * 6.6, 27.6), (7.6, 6.6, 4.4), 'goldb')
                 for k in range(3):
-                    bones.limb(m, (-1.5 + k * 1.6, s * (7.2 + k), 28.2), (-3.2 + k * 1.2, s * (10.2 + k * 1.8), 33.6 + k * 1.6), 1.9, .3, 'bone')
+                    bones.limb(m, (-1.5 + k * 1.6, s * (7.2 + k), 28.2), (-3.2 + k * 1.2, s * (10.2 + k * 1.8), 33.6 + k * 1.6), 1.9, .3, 'bonew')
             elif stage == 3:
-                m.sphere((0, s * 6.8, 27.8), (8.4, 7.2, 5.0), 'goldn')
-                skull(m, (0.6, s * 8.8, 30.0), 1.45, s * 90, 'void')
-                for k in range(3):
-                    bones.limb(m, (-1.5 + k * 2.2, s * (8.4 + k * .6), 31.0), (-3.2 + k * 2.0, s * (12.4 + k * 1.6), 37.0 + k * 1.2), 2.0, .3, 'bone')
+                m.sphere((0, s * 6.8, 27.8), (8.4, 7.2, 5.0), 'goldb')
+                skull(m, (0.6, s * 8.8, 30.2), 1.5, s * 90, 'void', 'bonew')
+                for k in range(2):
+                    bones.limb(m, (-2.0 + k * 2.6, s * (9.4 + k * .6), 31.0), (-3.6 + k * 2.4, s * (12.8 + k * 1.4), 36.0 + k * 1.2), 2.0, .3, 'bonew')
     # ---------------------------------------------------------------- head
     hp = V(0.9, 0, 33.6 + bob)
     with m.group(tuple(hp), ry=1 if not act else -4):
-        m.sphere((0, 0, 0), (7.4, 6.6, 8.2), 'pale')
-        m.sphere((2.2, 0, -.4), (6.0, 5.4, 6.2), 'pale')
-        for s in (1, -1): m.sphere((3.6, s * 1.8, .8), 1.5, 'vgem')                      # glowing violet eyes
+        m.sphere((0, 0, 0), (7.2, 6.4, 8.0), 'pale')
+        m.sphere((2.4, 0, -.8), (5.6, 5.0, 6.0), 'pale')
         if hooded:
-            m.cone((-.6, 0, 3.8), 11.4, 14.5, .12, 'nrobe')                              # pointed hood
-            m.cone((-1.8, 0, -1.4), 13.2, 8.5, .8, 'nrobe')                              # hood back
-            m.sphere((3.4, 0, 0), (4.6, 5.6, 6.4), 'void')                               # dark inside
+            m.cone((-.8, 0, 3.8), 11.6, 14.5, .1, 'nrobe', rot=(0, -8, 0))               # pointed hood
+            m.cone((-1.8, 0, -1.4), 13.2, 8.5, .8, 'nrobe')                               # hood back
+            m.sphere((3.6, 0, 1.6), (4.0, 5.6, 4.2), 'void')                              # brow shadow
+            m.sphere((4.4, 0, -1.6), (2.4, 3.6, 3.4), 'pale')                             # lit lower face
             for s in (1, -1):
-                m.sphere((3.9, s * 1.9, 1.0), 1.4, 'vgem')
-                m.box((1.6, s * 3.6, -2.6), (2.0, 1.2, 4.6), 'hair', rot=(0, 0, s * 14)) # white hair at the cheeks
-                m.box((.2, s * 3.3, -5.4), (1.4, 1.0, 3.2), 'hair')
-            m.box((4.9, 0, 4.6), (.8, 5.4, 1.3), 'nrobe_d')
+                m.sphere((5.9, s * 1.3, .2), 2.0, 'veye')
+                m.box((3.6, s * 3.1, -2.4), (2.2, 1.3, 5.2), 'hair', rot=(0, 0, s * 16))  # white hair framing the face
+                m.box((2.6, s * 3.0, -5.6), (1.6, 1.1, 3.4), 'hair')
+            m.box((5.2, 0, 4.4), (.8, 5.8, 1.3), 'nrobe_d')
         else:
-            for i, y in enumerate((-4.4, -2.6, -.8, 1.0, 2.8, 4.4)):                      # long white hair swept back and down
+            for s in (1, -1): m.sphere((5.1, s * 1.35, .5), 2.0, 'veye')
+            m.sphere((3.6, 0, 1.9), (2.0, 4.6, .9), 'void')                                # brow
+            for i, y in enumerate((-4.4, -2.6, -.8, 1.0, 2.8, 4.4)):                       # long white hair swept back and down
                 sway = math.sin(ph * TAU + i) * 1.0
                 bones.limb(m, (-1.4, y, 3.4), (-5.4, y * 1.35 + sway, -4.0 - (i % 3)), 2.4, 1.6, 'hair')
                 bones.limb(m, (-5.4, y * 1.35 + sway, -4.0 - (i % 3)), (-7.0, y * 1.5 + sway * 1.5, -14.5 - (i % 2) * 2), 1.6, .5, 'hair')
             m.sphere((-.4, 0, 3.0), (7.4, 7.4, 3.6), 'hair')
             for s_ in (1, -1):
-                bones.limb(m, (1.2, s_ * 3.8, 1.5), (.6, s_ * 5.2, -8.5), 2.2, 1.0, 'hair'); bones.limb(m, (.6, s_ * 5.2, -8.5), (.2, s_ * 5.6, -14.0), 1.0, .4, 'hair')
-            for s in (1, -1): m.box((2.4, s * 3.6, 1.6), (2.6, 1.0, 5.2), 'hair', rot=(0, 0, s * 12))
-        if stage == 2:
-            zc = 11.4 + .6 * math.sin(ph * TAU * 2)
-            m.cyl((0, 0, zc), 6.6, 1.5, 'goldn')
+                bones.limb(m, (1.6, s_ * 3.8, 1.5), (1.4, s_ * 5.0, -8.5), 2.2, 1.0, 'hair'); bones.limb(m, (1.4, s_ * 5.0, -8.5), (.8, s_ * 5.4, -14.0), 1.0, .4, 'hair')
+                m.box((2.6, s_ * 3.5, 1.4), (2.6, 1.0, 5.2), 'hair', rot=(0, 0, s_ * 12))
+            bones.limb(m, (3.6, 0, -3.2), (4.4, 0, -10.0), 3.4, .6, 'hair')               # beard
+            for s_ in (1, -1): bones.limb(m, (3.4, s_ * 1.4, -3.0), (3.9, s_ * 1.8, -7.6), 1.6, .4, 'hair')
+        if stage == 2:                                                                    # floating crown with violet gem
+            zc = 11.0 + .6 * math.sin(ph * TAU * 2)
+            m.cyl((0, 0, zc), 6.8, 1.5, 'goldb')
             for k in range(7):
                 a = k / 7 * TAU; h = 5.2 if k == 0 else 3.4
-                m.cone((math.cos(a) * 3.2, math.sin(a) * 3.2, zc + 1.0 + h / 2), 1.8, h, .15, 'goldn')
-            m.sphere((4.2, 0, zc + 2.2), 2.0, 'vgem')
-        if stage == 3:
-            m.cyl((0, 0, 5.8), 7.2, 2.0, 'goldn')
+                m.cone((math.cos(a) * 3.2, math.sin(a) * 3.2, zc + 1.0 + h / 2), 1.8, h, .15, 'goldb')
+            m.sphere((3.9, 0, zc + 1.2), 2.4, 'vgem')
+        if stage == 3:                                                                    # horned gold crown
+            m.cyl((0, 0, 5.8), 7.4, 2.2, 'goldb')
             for k in range(5):
-                a = (k / 4 - .5) * 2.6 - 0 ; 
-                m.cone((math.cos(a) * 3.6, math.sin(a) * 3.6 * 1.1, 8.6 + (2 if k == 2 else 0)), 2.0, 5.0 + (2 if k == 2 else 0), .2, 'goldn')
-            m.sphere((4.0, 0, 6.3), 2.2, 'vgem')
-            for s in (1, -1):    # big bone horns
-                pts = bones.bez((-.2, s * 3.6, 6.4), (-.8, s * 11.0, 9.0), (-2.0, s * 11.4, 20.0), 8)
-                bones.chain(m, pts, 3.4, .5, 'bone', joints=False)
-                bones.limb(m, (-.4, s * 4.0, 6.8), (-1.0, s * 8.6, 7.9), 4.0, 3.4, 'goldn')
-    # ---------------------------------------------------------------- arms and staff
+                a = (k / 4 - .5) * 2.6
+                m.cone((math.cos(a) * 3.6, math.sin(a) * 3.6 * 1.1, 8.6 + (2.4 if k == 2 else 0)), 2.0, 5.0 + (2.6 if k == 2 else 0), .2, 'goldb')
+            m.sphere((4.1, 0, 6.4), 2.4, 'vgem')
+            for s in (1, -1):    # large curved bone horns: out, then up and in
+                pts = bones.bez((-.2, s * 3.6, 6.4), (-.6, s * 13.0, 8.0), (-1.6, s * 10.0, 21.0), 9)
+                bones.chain(m, pts, 3.8, .5, 'bonew', joints=False)
+                bones.limb(m, (-.4, s * 4.0, 6.8), (-1.0, s * 7.0, 7.4), 4.2, 3.6, 'goldb')
+    # ---------------------------------------------------------------- staff (right hand) held off the body
     S_r = V(0, 5.6, 26.6 + bob); S_l = V(0, -5.6, 26.6 + bob)
     sleeve = 'nrobe' if stage != 2 else 'nrobe_d'
-    gx = 4.2
-    staff_base = V(gx, 9.0, 0.0); staff_top = V(gx - (1.2 if act else 0), 9.0 + (0 if not act else 1.2), 42.5 + (2 if act else 0))
-    if act: staff_top = V(gx + 5.5, 9.4, 41.5)
-    hand_r = V(gx + (0 if not act else 1.0), 8.6, 22.0 if not act else 24.5)
-    # pole (wood) with a golden ferrule, crescent bone head and violet orb
-    if act: staff_base = V(gx - 3.5, 8.8, 0.0)
-    seg(m, staff_base, staff_top, 1.5, 1.2, 'staffw')
-    m.cone(tuple(staff_base + V(0, 0, 1.6)), 2.0, 3.2, .1, 'goldn', rot=(180, 0, 0))
-    ax = np.array(staff_top - staff_base, float); ax /= np.linalg.norm(ax)
-    c0 = staff_top + V(0, 0, 4.4)
-    for i in range(9):   # crescent: arc of tapered bone in the plane facing the player's right (x-z)
-        t0 = math.radians(-40 + i * 11); t1 = math.radians(-40 + (i + 1) * 11)
-        r = 7.2; w0 = 1.5 + 2.8 * math.sin((i / 9) * math.pi); w1 = 1.5 + 2.8 * math.sin(((i + 1) / 9) * math.pi)
-        a = c0 + V(-math.cos(t0) * r * .8 + 1.6, 0, math.sin(t0) * r + 1.2); b = c0 + V(-math.cos(t1) * r * .8 + 1.6, 0, math.sin(t1) * r + 1.2)
-        # the arc opens toward +x (forward)
-        a[0] = c0[0] - math.cos(t0) * r + 2.4; b[0] = c0[0] - math.cos(t1) * r + 2.4
-        bones.limb(m, tuple(a), tuple(b), w0, w1, 'bone')
-    m.sphere(tuple(c0 + V(1.2, 0, 1.0)), (3.4 if not act else 4.8,) * 3, 'vgem')
-    m.cyl(tuple(staff_top + V(0, 0, 0.8)), 2.4, 1.0, 'goldn')
-    # right arm (staff hand)
+    gx, gy = 4.6, 11.0
+    staff_base = V(gx, gy, 0.0); staff_top = V(gx, gy, 44.0)
+    hand_r = V(gx, gy - .4, 22.0)
+    if act: staff_base = V(gx - 3.0, gy, 0.0); staff_top = V(gx + 5.0, gy + .4, 43.0); hand_r = V(gx + 1.0, gy - .3, 24.5)
+    seg(m, staff_base, staff_top, 1.7, 1.4, 'staffw')
+    m.cone(tuple(staff_base + V(0, 0, 1.6)), 2.0, 3.2, .1, 'goldb', rot=(180, 0, 0))
+    c0 = staff_top + V(0, 0, 4.6)
+    for i in range(10):   # pale bone crescent opening forward
+        t0 = math.radians(-60 + i * 13); t1 = math.radians(-60 + (i + 1) * 13)
+        r = 6.4; w0 = 1.2 + 2.6 * math.sin((i / 10) * math.pi); w1 = 1.2 + 2.6 * math.sin(((i + 1) / 10) * math.pi)
+        a = c0 + V(-math.cos(t0) * r + 2.0, 0, math.sin(t0) * r); b = c0 + V(-math.cos(t1) * r + 2.0, 0, math.sin(t1) * r)
+        bones.limb(m, tuple(a), tuple(b), w0, w1, 'bonew')
+    m.sphere(tuple(c0 + V(.6, 0, 0)), (3.8 if not act else 5.0,) * 3, 'vgem')
+    m.cyl(tuple(staff_top + V(0, 0, 0.6)), 2.6, 1.2, 'goldb')
     E = ik2(S_r, hand_r, 8.2, 8.4, (-.6, 1.0, -.5))
-    seg(m, S_r, E, 3.4, 2.8, 'nrobe_d'); seg(m, E, hand_r, 3.6, 2.2, sleeve); ball(m, E, 3.2, 'nrobe_d')
-    ball(m, hand_r, 2.6, 'pale'); m.box(tuple(hand_r + V(1.0, 0, .4)), (2.2, 2.8, 2.6), 'leather')
-    if stage >= 1: m.cyl(tuple(hand_r + V(-.4, 0, -1.8) + (E - hand_r) * .1), 3.4, 1.5, 'goldn')
-    # left arm (open hand)
-    if act: hand_l = V(10.0, -6.0, 29.5)
-    else: hand_l = V(5.8 + sw * 2.8, -9.2, 20.4 + sw * .6)
-    E2 = ik2(S_l, hand_l, 8.2, 8.4, (-.8, -.6, -.5))
-    seg(m, S_l, E2, 3.4, 2.8, 'nrobe_d'); seg(m, E2, hand_l, 3.8, 2.2, sleeve); ball(m, E2, 3.2, 'nrobe_d')
-    ball(m, hand_l, 2.4, 'pale')
+    seg(m, S_r, E, 3.4, 3.0, 'nrobe_d'); seg(m, E, hand_r + V(0, -.6, 1.0), 3.2, 4.4, sleeve); ball(m, E, 3.2, 'nrobe_d')
+    ball(m, hand_r, 2.6, 'pale')
+    if stage >= 1: m.cyl(tuple(hand_r + V(0, -.4, 1.8)), 3.4, 1.2, 'goldb')
+    # ---------------------------------------------------------------- left arm outstretched, open hand
+    hand_l = V(10.0, -6.5, 30.0) if act else V(8.6 + sw * 1.2, -10.4, 24.0 + sw * .4)
+    E2 = ik2(S_l, hand_l, 8.4, 8.6, (-.8, -.6, -.5))
+    seg(m, S_l, E2, 3.4, 3.0, 'nrobe_d'); ball(m, E2, 3.2, 'nrobe_d')
     fw = (hand_l - E2); fw /= np.linalg.norm(fw)
-    for k, ang in enumerate((-35, -12, 12, 35)):   # open fingers, palm forward
-        d = fw.copy(); d[2] += math.sin(math.radians(ang)) * .6; d[1] += math.cos(math.radians(ang)) * 0.0 + math.sin(math.radians(ang)) * .35; d /= np.linalg.norm(d)
-        seg(m, hand_l, hand_l + d * 3.0, 1.1, .6, 'pale')
-    if stage >= 1: m.cyl(tuple(hand_l - fw * 3.0), 3.4, 1.5, 'goldn', rot=(0, math.degrees(math.acos(fw[2])) , math.degrees(math.atan2(fw[1], fw[0]))))
-    # ---------------------------------------------------------------- cloak (stage 3 forms)
-    if stage >= 2:
-        cw = 9.0 if stage == 2 else 13.0; ch = 18 if stage == 2 else 26
+    wrist = hand_l - fw * 1.6
+    seg(m, E2, wrist, 3.0, 5.0, sleeve)                                                   # bell sleeve
+    side = np.cross(fw, (0, 0, 1)); side /= np.linalg.norm(side); up = np.cross(side, fw)
+    for k in (-1, 0, 1):                                                                  # ragged cuff
+        seg(m, wrist + side * k * 1.6, wrist + side * k * 1.8 - up * 2.4 - fw * .4, 1.6, .2, sleeve)
+    if stage >= 1: seg(m, wrist - fw * .2, wrist + fw * .5, 4.0, 4.0, 'goldb')
+    ball(m, hand_l, (2.8, 2.8, 2.4), 'pale')
+    for k, ang in enumerate((-50, -18, 14, 44)):                                          # splayed fingers
+        d = fw * math.cos(math.radians(ang * .6)) + side * math.sin(math.radians(ang)) * .9 + up * .25
+        d /= np.linalg.norm(d)
+        seg(m, hand_l + d * .8, hand_l + d * 3.4, 1.1, .7, 'pale')
+    seg(m, hand_l + up * .6, hand_l + up * 2.4 + fw * 1.2, 1.1, .7, 'pale')               # thumb
+    # ---------------------------------------------------------------- cloaks
+    if stage == 2:
         cs = math.sin(ph * TAU) * 1.4
-        m.box((-5.4, 0, 19 + (0 if stage == 2 else -2) + bob), (1.0, cw * 1.6, ch), 'nrobe', rot=(0, 7 + cs, 0))
-        zc = 19 + (0 if stage == 2 else -2) + bob; zb = zc - ch / 2 + 1.0
+        m.box((-5.4, 0, 20 + bob), (1.0, 13.0, 16), 'nrobe', rot=(0, 7 + cs, 0))
         for i in range(8):
-            y = (i / 7 - .5) * cw * 1.5; fl = math.sin(ph * TAU * 2 + i * 1.6) * 1.4
-            top = V(-6.0, y, zb + 1.2); tip = V(-7.2 + fl, y * 1.12, max(.2, zb - 3.6 - (i % 3) * 1.8))
-            seg(m, top, tip, 3.6, .4, 'vflame')
+            y = (i / 7 - .5) * 12.0; fl = math.sin(ph * TAU * 2 + i * 1.6) * 1.4
+            top = V(-6.2, y, 13.0 + bob); tip = V(-7.6 + fl, y * 1.15, max(.4, 8.0 - (i % 3) * 2.2))
+            seg(m, top, tip, 3.2, .3, 'vflame')
+        for k in range(3):                                                                # three orbiting violet flame skulls
+            a = ph * TAU / 3 + k * TAU / 3 + .6
+            p = V(math.cos(a) * 11.2, math.sin(a) * 11.2, 33.0 + 3.0 * math.sin(a * 2 + k))
+            tg = V(-math.sin(a), math.cos(a), 0)
+            skull(m, tuple(p), .52, math.degrees(a) + 90, 'void', 'vskull')
+            seg(m, p - tg * 1.6, p - tg * 6.0 + V(0, 0, .8), 3.0, .3, 'vflame')
+    elif stage == 3:
+        skirt(m, ph, 28.5 + bob, 5.6, 14.0, 2.4, 12, 'nrobe_d', tipmat='vflame', seed=37, jag=2.6, arc=(math.pi * .42, math.pi * 1.58), tip=(3.0, 6.0), tipall=True)
+        for s in (1, -1):                                                                 # flame-tattered cloak edges
+            for j in range(4):
+                a = math.pi * (1 - s * .56); zz = 24 - j * 5.5 + bob; rr = 8.6 + j * 2.0; fl = math.sin(ph * TAU * 2 + j * 1.3 + s) * 1.0
+                p0 = V(math.cos(a) * rr, math.sin(a) * rr, zz)
+                seg(m, p0, p0 + V(-1.4 + fl * .4, s * 4.6, -3.0 + fl), 3.4, .3, 'vflame')
     else:
         m.box((-5.2, 0, 21 + bob), (1.0, 11.5, 11), 'nrobe_d', rot=(0, 10 + sw, 0))
     return m
+
+
+OUTLINE = np.array([13, 6, 22], float)
+
+
+def pix(img):
+    """pixel-art finish for a sprite shown at 1/P scale: sharpen at the on-screen frequency, boost saturation, harden the
+    body alpha and add a dark outline P px wide (= 1 screen px at gameplay zoom). The soft ground shadow is left alone."""
+    from scipy.ndimage import gaussian_filter, binary_dilation
+    a = img[..., 3].astype(float) / 255; rgb = img[..., :3].astype(float)
+    body = a > .7
+    bl = gaussian_filter(rgb, (P * .7, P * .7, 0))
+    rgb = rgb + .85 * (rgb - bl)
+    lum = (rgb @ np.array([.3, .59, .11]))[..., None]
+    rgb = np.clip(lum + (rgb - lum) * 1.1, 0, 255)
+    a2 = np.where(body, 1.0, a)
+    r = int(round(P)); yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
+    ol = binary_dilation(body, structure=(xx * xx + yy * yy) <= r * r + .5) & ~body
+    rgb[ol] = OUTLINE; a2[ol] = .94
+    return np.dstack([rgb, a2 * 255]).round().astype(np.uint8)
 
 
 NAMES = ['necro_0', 'necro_1', 'necro_2', 'necro_3']
@@ -271,7 +337,7 @@ def _job(a):
     stage, d, c, box = a
     ph, act = (c / WALK, 0) if c < WALK else (0, 1)
     prims = build(stage, ph, act).prims
-    return rig.render_unit(prims, d / NDIR * TAU, box, P, 3, ao=(6, 12.0), damage=0, seed=stage, tint=BRIGHT)
+    return pix(rig.render_unit(prims, d / NDIR * TAU, box, P, 4, ao=(6, 12.0), damage=0, seed=stage, tint=BRIGHT))
 
 
 def hero_box():
@@ -318,14 +384,16 @@ def preview(path, stages, heads=tuple(int(x) for x in os.environ.get('HEADS', '0
     for st in stages:
         row = []
         for h in heads:
-            row.append(rig.render_unit(build(st, .0, 0).prims, h / NDIR * TAU, box, P, 3, ao=(5, 12.0), damage=0, seed=st, tint=BRIGHT))
-        row.append(rig.render_unit(build(st, 0, 1).prims, 0, box, P, 3, ao=(5, 12.0), damage=0, seed=st, tint=BRIGHT))
+            row.append(pix(rig.render_unit(build(st, .0, 0).prims, h / NDIR * TAU, box, P, 3, ao=(5, 12.0), damage=0, seed=st, tint=BRIGHT)))
+        row.append(pix(rig.render_unit(build(st, 0, 1).prims, 0, box, P, 3, ao=(5, 12.0), damage=0, seed=st, tint=BRIGHT)))
         rows.append(np.concatenate(row, axis=1))
     S = np.concatenate(rows, axis=0)
     bg = np.zeros(S.shape[:2] + (3,), np.uint8); bg[:] = (30, 26, 24)
     a = S[..., 3:4] / 255.0
     out = (S[..., :3] * a + bg * (1 - a)).astype(np.uint8)
     Image.fromarray(out).save(path); print('preview', path, out.shape)
+    im = Image.fromarray(out); one = im.resize((int(im.width / P), int(im.height / P)), Image.BOX)
+    one.resize((one.width * 3, one.height * 3), Image.NEAREST).save(path.replace('.png', '_1x3.png'))
 
 
 if __name__ == '__main__':
