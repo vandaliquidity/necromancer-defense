@@ -45,6 +45,8 @@
   const P=M.pts&&M.pts.core;if(P&&!(G&&G.fxLow&&st===0)){const cf=Math.cos(face),sf=Math.sin(face);const px=x+(cf*P[0]-sf*P[1])*rs,py=y+r*.35+(sf*P[0]+cf*P[1]-C48*P[2])*rs-Math.max(0,br);
    const pu=.6+.4*Math.sin(t*(3+st*2)+(z.ox||0));const ga=ctx.globalAlpha;ctx.globalCompositeOperation='lighter';ctx.globalAlpha=ga*(.35+.3*st)*pu;drawGlow(px,py,(10+st*9)*rs*1.2,(GLC[M.el]||GLC.soul)+'.8)');ctx.globalCompositeOperation='source-over';ctx.globalAlpha=ga;
    if(st===2&&Math.random()<.12&&typeof part==='function')part(px+rand(-6,6),py,rand(-12,12),-rand(20,45),.7,(GLC[M.el]||GLC.soul)+'1)',2,true);}
+  if(n==='leviathan'&&window.Soulmark&&!window.soulmarkOff)
+    Soulmark.paint(ctx,z,x,y,r,face,o?.sc??1,t,br,G.fxLow);
   api.lastBoss=n;api.lastBossOwner=z.utype==='rboss'?'revived':'enemy';api.lastBossFile=M.files[st];api.lastBossPhase=pose?.phase;api.draws++;if(z.utype==='rboss')api.risenDraws=(api.risenDraws||0)+1;return true;}
  const _su=sprUnit;
  sprUnit=function(name,x,y,r,face,fr,o){if(CUR&&bakedOn()&&(!(o&&o.tint)||CUR.utype==='rboss')&&bossM(name)){try{if(drawBoss(name,CUR,x,y,r,face,fr,o))return true;}catch(e){console.warn(e);}}return _su.apply(this,arguments);};
