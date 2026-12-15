@@ -24,8 +24,8 @@ TAU = math.tau
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.path.join(ROOT, 'assets', 'baked2')
 NDIR, WALK = 32, 6
-VS = 1.5          # on-screen scale of the hero sprite vs the r0 footprint (hitbox unchanged)
-PS = 2.0          # atlas px per screen px at gameplay zoom
+VS = 1.0          # on-screen scale of the hero sprite vs the r0 footprint (hitbox unchanged); v3 tried 1.5, v4 is back at 1x
+PS = 2.5          # atlas px per screen px at gameplay zoom
 P = PS * VS       # atlas px per model unit
 GX, GY = 7.4, 10.4                      # staff foot (model units); kept forward so it clears the body facing west
 ORB_ACT = [GX + 5.6, GY + .4, 47.6]     # orb centre in the cast cell (runtime puts the cast glow there)
@@ -36,12 +36,12 @@ BRIGHT = (1.3, 1.24, 1.26)
 def m_nrobe(ctx):
     n = len(ctx['P']); Pp = ctx['P']; g = fbm(Pp * np.array([.5, .5, .9]), 3, 401)
     fold = .82 + .18 * np.sin(Pp[:, 1] * 1.6 + 2.5 * g)
-    return col('#34175f', n) * (.45 + .75 * g * fold)[:, None], None, None
+    return col('#401f50', n) * (.5 + .7 * g * fold)[:, None], None, None
 
 
 def m_nrobe_d(ctx):
     n = len(ctx['P']); Pp = ctx['P']; g = fbm(Pp * .6, 3, 402)
-    return col('#21102f', n) * (.45 + .8 * g)[:, None], None, None
+    return col('#221430', n) * (.5 + .7 * g)[:, None], None, None
 
 
 def m_leather(ctx):
@@ -115,7 +115,15 @@ def skirt(m, ph, z_top, r_top, r_bot, z_hem, n, mat, tipmat=None, gap=0.0, seed=
             seg(m, bot + off, bot + off + V(ca * .9, sa * .9, -ln), w * .55, .2, (tipmat if (tipmat and (tipall or (i + k) % 2 == 0)) else mat))
 
 
-def build(stage, ph, act=0):
+def staff_off(stage, hd):
+    """extra sideways staff offset (model units) so the crescent/orb clear the silhouette around north (hd = heading index 0..31, 24 = north)."""
+    if hd is None: return 0.0
+    dn = abs(((hd - 24 + 16) % 32) - 16) / 32 * TAU
+    w = max(0.0, math.cos(dn * 1.6)) if dn < TAU / 6.4 else 0.0
+    return w * (3.2 + (3.6 if stage == 3 else 0.0))
+
+
+def build(stage, ph, act=0, hd=None):
     m = Model('necro%d' % stage); Model_ref[0] = m
     bob = .5 * math.cos(ph * 2 * TAU) if not act else .2
     sw = math.sin(ph * TAU)
@@ -170,20 +178,22 @@ def build(stage, ph, act=0):
             m.box((3.6, -6.4, 13.2), (1.0, .8, 1.2), 'goldb')
             m.box((1.4, 0, 22.3), (1.0, 12.6, 1.3), 'leather', rot=(-34, 0, 0))           # strap
         if stage == 1:
-            m.box((4.3, 0, 22.0), (1.6, 6.8, 9.4), 'void')                                  # dark chest behind the ribs
-            m.box((4.9, 0, 22.0), (1.6, 1.8, 9.4), 'goldb')                               # gold ribcage chestplate
-            for z, w in ((18.8, 5.6), (20.9, 7.0), (23.0, 7.4), (25.1, 6.6)):
-                for s in (1, -1):
-                    m.box((4.9, s * w * .34, z), (1.4, w * .64, 1.2), 'goldb', rot=(s * -16, 0, 0))
-            m.box((5.0, 0, 27.0), (1.2, 8.6, 1.8), 'goldb')
+            m.box((4.2, 0, 22.0), (1.6, 7.4, 10.4), 'void')                                 # dark chest: the gaps between ribs
+            m.box((5.5, 0, 22.2), (1.2, 1.5, 10.0), 'goldb')                              # sternum
+            for z in (19.0, 21.1, 23.2, 25.3):                                            # four curved gold rib pairs
+                for s_ in (1, -1):
+                    pts = bones.bez((5.7, s_ * 1.0, z + .5), (5.9, s_ * 5.6, z + .7), (1.4, s_ * 6.8, z - .9), 7)
+                    bones.chain(m, pts, 1.2, 1.0, 'goldb', joints=False)
+            m.box((5.0, 0, 27.4), (1.2, 9.0, 1.6), 'goldb')                               # collar
             skull(m, (5.8, 0, 15.2), .78, 0, 'vgem', 'bonew')                               # skull buckle
         if stage >= 2:
-            m.sphere((2.2, 0, 23.4), (3.8, 4.4, 5.4), 'vflame')                            # glowing chest
-            for z, w in ((19.8, 4.2), (22.0, 4.8), (24.2, 4.8), (26.0, 4.2)):
-                for s in (1, -1):
-                    pts = [(1.2, s * 1.0, z), (3.8, s * w * .7, z + .5), (2.4, s * w * 1.12, z - .4), (-1.4, s * w * .9, z - .3)]
-                    bones.chain(m, pts, 1.25, .9, 'bonew', joints=False)
-            bones.limb(m, (3.6, 0, 18.4), (3.6, 0, 27.4), 1.4, 1.1, 'bonew')
+            m.box((4.0, 0, 22.4), (1.6, 7.6, 11.0), 'void')                                  # dark chest
+            m.box((4.7, 0, 22.4), (.8, 1.8, 10.4), 'vflame')                                 # glow showing between the ribs
+            m.box((5.6, 0, 22.4), (1.1, 1.5, 10.6), 'bonew')                                 # sternum
+            for z in (18.6, 20.7, 22.8, 24.9, 27.0):
+                for s_ in (1, -1):
+                    pts = bones.bez((5.8, s_ * 1.0, z + .4), (6.0, s_ * 5.4, z + .6), (1.4, s_ * 6.6, z - .9), 7)
+                    bones.chain(m, pts, 1.15, .95, 'bonew', joints=False)
             m.cyl((0, 0, 15.2), 10.6, 2.4, 'goldb'); skull(m, (5.6, 0, 15.2), .5, 0, 'vgem', 'bonew')
             for s in (1, -1):
                 m.box((0, s * 5.4, 28.4), (9.5, 3.0, 1.6), 'goldb', rot=(s * 14, 0, 0))
@@ -254,7 +264,7 @@ def build(stage, ph, act=0):
     # ---------------------------------------------------------------- staff (right hand) held off the body
     S_r = V(0, 5.6, 26.6 + bob); S_l = V(0, -5.6, 26.6 + bob)
     sleeve = 'nrobe' if stage != 2 else 'nrobe_d'
-    gx, gy = GX, GY
+    gx, gy = GX, GY + staff_off(stage, hd)
     staff_base = V(gx, gy, 0.0); staff_top = V(gx, gy, 44.0)
     hand_r = V(gx, gy - .4, 22.0)
     if act: staff_base = V(gx - 3.0, gy, 0.0); staff_top = V(gx + 5.0, gy + .4, 43.0); hand_r = V(gx + 1.0, gy - .3, 24.5)
@@ -297,13 +307,6 @@ def build(stage, ph, act=0):
             y = (i / 7 - .5) * 12.0; fl = math.sin(ph * TAU * 2 + i * 1.6) * 1.4
             top = V(-6.2, y, 13.0 + bob); tip = V(-7.6 + fl, y * 1.15, max(.4, 8.0 - (i % 3) * 2.2))
             seg(m, top, tip, 3.2, .3, 'vflame')
-        for k in range(3):                                                                # three orbiting violet flame skulls
-            a = ph * TAU / 3 + k * TAU / 3 + 1.05
-            p = V(math.cos(a) * 12.4, math.sin(a) * 12.4, 37.0 + 3.0 * math.sin(a * 2 + k))
-            tg = V(-math.sin(a), math.cos(a), 0)
-            m.sphere(tuple(p - tg * 1.2), 5.6, 'vflame')
-            skull(m, tuple(p), .85, math.degrees(a) + 90, 'vgem', 'vskull')
-            seg(m, p - tg * 2.4, p - tg * 8.0 + V(0, 0, 1.2), 4.6, .3, 'vflame')
     elif stage == 3:
         skirt(m, ph, 28.5 + bob, 5.6, 16.5, 2.4, 14, 'nrobe_d', tipmat='vflame', seed=37, jag=2.6, arc=(math.pi * .34, math.pi * 1.66), tip=(3.6, 7.0), tipall=True)
         for s in (1, -1):                                                                 # flame-tattered cloak edges
@@ -346,7 +349,7 @@ NAMES = ['necro_0', 'necro_1', 'necro_2', 'necro_3']
 def _job(a):
     stage, d, c, box = a
     ph, act = (c / WALK, 0) if c < WALK else (0, 1)
-    prims = build(stage, ph, act).prims
+    prims = build(stage, ph, act, d).prims
     return pix(rig.render_unit(prims, d / NDIR * TAU, box, P, 4, ao=(6, 12.0), damage=0, seed=stage, tint=BRIGHT))
 
 
@@ -355,10 +358,42 @@ def hero_box():
     for st in range(4):
         for c in range(0, WALK + 1, 2):
             ph, act = (c / WALK, 0) if c < WALK else (0, 1)
-            pr = build(st, ph, act).prims
-            for h in range(0, 360, 45): samp.append((pr, math.radians(h)))
+            for hd in (None, 24):
+                pr = build(st, ph, act, hd).prims
+                for h in range(0, 360, 45): samp.append((pr, math.radians(h)))
     bb = rig.bounds_for(samp)
     return bb, rig.box_for(bb, P)
+
+
+SKZ = 10.0     # model z of the skull centre in the sprite model (the atlas anchor is the skull centre)
+SKULL_N = 16
+
+
+def build_skull():
+    m = Model('necroskull'); Model_ref[0] = m
+    m.sphere((-1.2, 0, SKZ), 5.6, 'vflame')                                              # flame halo
+    skull(m, (0, 0, SKZ), .85, 0, 'vgem', 'vskull')
+    seg(m, V(-2.4, 0, SKZ), V(-8.4, 0, SKZ + 1.2), 4.6, .3, 'vflame')                      # trailing flame
+    seg(m, V(-2.0, 1.2, SKZ - .6), V(-6.0, 2.4, SKZ - 1.6), 2.6, .2, 'vflame')
+    return m
+
+
+def bake_skull(meta):
+    """one small sheet of the flame skull in 16 headings (facing +x, trail behind); the runtime orbits three of them on G.time."""
+    from bake2 import grid, crop_box
+    pr = build_skull().prims
+    bb = rig.bounds_for([(pr, math.radians(h)) for h in range(0, 360, 22)]); box = rig.box_for(bb, P); x0, y0, W, H = box
+    fr = []
+    for d in range(SKULL_N):
+        f = pix(rig.render_unit(pr, d / SKULL_N * TAU, box, P, 4, ao=(6, 12.0), damage=0, seed=7, tint=BRIGHT))
+        f[..., 3] = np.where(f[..., 3] > 170, f[..., 3], 0)                              # no baked ground shadow
+        fr.append(f)
+    cx0, cy0, cx1, cy1 = crop_box([fr]); Wc, Hc = cx1 - cx0, cy1 - cy0
+    S, cols, rows = grid([f[cy0:cy1, cx0:cx1] for f in fr], SKULL_N, Wc, Hc)
+    save(S, os.path.join(OUT, 'necro_skull.webp'))
+    ay = -y0 * P - cy0 - .66913 * SKZ * P
+    meta['skull'] = dict(file='necro_skull.webp', w=Wc, h=Hc, ax=round(-x0 * P - cx0, 2), ay=round(ay, 2), n=SKULL_N, cols=cols, rows=rows, P=P)
+    print('skull sheet %dx%d x%d = %.2f MB decoded' % (Wc, Hc, SKULL_N, Wc * Hc * 4 * SKULL_N / 1e6))
 
 
 def save(arr, path, q=88):
@@ -376,16 +411,19 @@ def bake():
             t0 = time.time()
             allf.append(pool.map(_job, [(st, d, c, box) for d in range(NDIR) for c in range(nc)], chunksize=4))
             print('stage', st, '%.0fs' % (time.time() - t0), flush=True)
-    cx0, cy0, cx1, cy1 = crop_box(allf); Wc, Hc = cx1 - cx0, cy1 - cy0
-    meta.update(w=Wc, h=Hc, ax=round(meta['ax'] - cx0, 2), ay=round(meta['ay'] - cy0, 2))
-    tot = 0
-    for st in range(4):
+    ax0, ay0 = meta['ax'], meta['ay']; tot = 0; meta['forms'] = []
+    for st in range(4):      # every form is cropped to its own union box, so the slim hooded forms do not pay for the wide cloak
+        cx0, cy0, cx1, cy1 = crop_box([allf[st]]); Wc, Hc = cx1 - cx0, cy1 - cy0
         S, cols, rows = grid([f[cy0:cy1, cx0:cx1] for f in allf[st]], nc, Wc, Hc)
-        fn = NAMES[st] + '.webp'; save(S, os.path.join(OUT, fn)); meta['files'].append(fn); meta['cols'] = cols; meta['rows'] = rows
+        fn = NAMES[st] + '.webp'; save(S, os.path.join(OUT, fn)); meta['files'].append(fn)
+        meta['forms'].append(dict(w=Wc, h=Hc, ax=round(ax0 - cx0, 2), ay=round(ay0 - cy0, 2), cols=cols, rows=rows, decodedMB=round(Wc * Hc * 4 * NDIR * nc / 1e6, 1)))
         tot += os.path.getsize(os.path.join(OUT, fn))
-    meta['decodedMB'] = round(Wc * Hc * 4 * NDIR * nc / 1e6, 1)
+    big = max(meta['forms'], key=lambda f: f['w'] * f['h']); meta.update({k: big[k] for k in ('w', 'h', 'ax', 'ay', 'cols', 'rows')})
+    meta['oy'] = [[round(staff_off(st, d), 2) for d in range(NDIR)] for st in range(4)]   # staff sideways offset per form/heading (orb follows it)
+    bake_skull(meta)
+    meta['decodedMB'] = big['decodedMB']
     write_manifest('hero', None, meta)
-    print('baked hero: cell %dx%d, %.1f MB decoded per form (only the active form is resident), %.2f MB on disk for all four' % (Wc, Hc, meta['decodedMB'], tot / 1e6))
+    print('baked hero: cells', [(f['w'], f['h'], f['decodedMB']) for f in meta['forms']], 'MB decoded per form (only the active form is resident); worst %.1f MB, %.2f MB on disk for all four' % (meta['decodedMB'], tot / 1e6))
 
 
 def preview(path, stages, heads=tuple(int(x) for x in os.environ.get('HEADS', '0,4,8,12,16,20,24,28').split(','))):
@@ -394,7 +432,7 @@ def preview(path, stages, heads=tuple(int(x) for x in os.environ.get('HEADS', '0
     for st in stages:
         row = []
         for h in heads:
-            row.append(pix(rig.render_unit(build(st, .0, 0).prims, h / NDIR * TAU, box, P, 3, ao=(5, 12.0), damage=0, seed=st, tint=BRIGHT)))
+            row.append(pix(rig.render_unit(build(st, .0, 0, h).prims, h / NDIR * TAU, box, P, 3, ao=(5, 12.0), damage=0, seed=st, tint=BRIGHT)))
         row.append(pix(rig.render_unit(build(st, 0, 1).prims, 0, box, P, 3, ao=(5, 12.0), damage=0, seed=st, tint=BRIGHT)))
         rows.append(np.concatenate(row, axis=1))
     S = np.concatenate(rows, axis=0)

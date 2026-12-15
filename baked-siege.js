@@ -56,17 +56,32 @@
  const heroOk=()=>bakedOn()&&B.hero&&!window.necroOff&&!/necro=0/.test(location.search);
  api.heroModel=u=>{if(!u||u!==(typeof G!=='undefined'&&G.hero)||!heroOk())return false;const H=B.hero;return !!api.IMG[H.files[heroForm(u)]];};
  api.heroForm=heroForm;
- // v3: the sprite is drawn H.vs (1.5x) larger than the r0 footprint; the hitbox/radius stay put. Bars and the Lv tag sit above the
- // model's real top (crown and horns included); the cast glow sits on the staff orb of the cast cell for the drawn heading.
- api.heroTop=u=>{const H=B.hero;return Math.max(u.r,(H.ay/H.P)*(u.r/H.r0)*(H.vs||1)-u.r*.35+3);};
- api.heroOrb=u=>{if(!api.heroModel(u))return null;const H=B.hero,o=H.orb;if(!o)return null;const k=(u.r/H.r0)*(H.vs||1),a=dir32(u.face)/H.dirs*Math.PI*2,c=Math.cos(a),sn=Math.sin(a);
-  return [u.x+(c*o[0]-sn*o[1])*k,u.y+u.r*.35+(sn*o[0]+c*o[1]-.66913*o[2])*k,k];};
+ const heroF=fm=>{const H=B.hero;if(!H.forms)return H;return (H._F=H._F||H.forms.map(F=>Object.assign({},H,F)))[fm];};
+ // v4: the sprite is drawn H.vs times the r0 footprint (1x again; v3 tried 1.5x); the hitbox/radius never change. Bars and the Lv tag sit just above the
+ // model's real top (crown and horns included); the cast glow sits on the staff orb of the cast cell for the drawn heading, incl. the staff's
+ // per-heading sideways offset (H.oy).
+ api.heroTop=u=>{const H=heroF(heroForm(u));return Math.max(u.r,(H.ay/H.P)*(u.r/H.r0)*(H.vs||1)-u.r*.35+3);};
+ api.heroOrb=u=>{if(!api.heroModel(u))return null;const H=B.hero,o=H.orb;if(!o)return null;const k=(u.r/H.r0)*(H.vs||1),di=dir32(u.face),a=di/H.dirs*Math.PI*2,c=Math.cos(a),sn=Math.sin(a),oy=o[1]+((H.oy&&H.oy[heroForm(u)]||[])[di]||0);
+  return [u.x+(c*o[0]-sn*oy)*k,u.y+u.r*.35+(sn*o[0]+c*oy-.66913*o[2])*k,k];};
+ // Stage-3 (lich) flame skulls are NOT baked into the body frames: three small sprites from necro_skull.webp orbit on G.time, so they keep moving while the
+ // hero stands still. Orbit is in world axes (screen = x, y - .669 z); skulls on the near (south) half draw after the body, far ones before it.
+ api.heroSkulls=(u,t)=>{const H=B.hero;if(!H||!H.skull||heroForm(u)!==2)return [];const k=(u.r/H.r0)*(H.vs||1),out=[];
+  for(let i=0;i<3;i++){const a=t*1.1+i*Math.PI*2/3,z=[40,31,22][i]+2.2*Math.sin(t*1.7+i*2.1),R=15;
+   out.push({x:u.x+Math.cos(a)*R*k,y:u.y+u.r*.35+(Math.sin(a)*R-.66913*z)*k,front:Math.sin(a)>0,di:((Math.round((a+Math.PI/2)/(2*Math.PI)*H.skull.n)%H.skull.n)+H.skull.n)%H.skull.n,k});}
+  return out;};
+ function drawSkulls(u,t,front,H){const S=H.skull,im=img(S.file);if(!im)return;api.lastSkulls=api.lastSkulls||0;const sk=api.heroSkulls(u,t),s=(u.r/H.r0)*(H.vs||1)/S.P*1.25;
+  for(const q of sk){if(q.front!==front)continue;api.lastSkulls++;const [sx,sy]=cell(S,q.di);
+   if(!G.fxLow&&typeof drawGlow==='function'){ctx.globalCompositeOperation='lighter';drawGlow(q.x,q.y,9*q.k*(.9+.1*Math.sin(t*9+q.x)),'rgba(150,70,255,.55)');ctx.globalCompositeOperation='source-over';}
+   ctx.drawImage(im,sx,sy,S.w,S.h,q.x-S.ax*s,q.y-S.ay*s,S.w*s,S.h*s);}}
  if(typeof uTop==='function'){const _ut=uTop;uTop=function(u){return u&&u.utype==='hero'&&api.heroModel(u)?api.heroTop(u):_ut(u);};}
- function drawHero(x,y,r,face,fr,o){const H=B.hero,u=G.hero,f=H.files[heroForm(u)],im=img(f);if(!im)return false;
+ function drawHero(x,y,r,face,fr,o){const H0=B.hero,u=G.hero,fm=heroForm(u),H=heroF(fm),f=H0.files[fm],im=img(f);if(!im)return false;
   api.lastHeroFile=f;const s=(r/H.r0)*(H.vs||1)/H.P,di=dir32(face),walkN=H.walk;
   const c=fr>=4?H.nc-1:Math.floor((((u&&u.anim)||0)*2/4)%1*walkN+walkN)%walkN;
   const [sx,sy]=cell(H,di*H.nc+c),dx=x-H.ax*s,dy=y+r*.35-H.ay*s-((o&&o.lift)||0),w=H.w*s,h=H.h*s;
+  const sk=H.skull&&u&&heroForm(u)===2&&Math.abs(x-u.x)<1&&Math.abs(y-u.y)<1;api.lastSkulls=0;
+  if(sk)drawSkulls(u,G.time,false,H);
   ctx.drawImage(im,sx,sy,H.w,H.h,dx,dy,w,h);
+  if(sk)drawSkulls(u,G.time,true,H);
   if(o&&o.flash>0){const ga=ctx.globalAlpha;ctx.globalCompositeOperation='lighter';ctx.globalAlpha=ga*Math.min(1,o.flash*6)*(o.fa||.55);ctx.drawImage(im,sx,sy,H.w,H.h,dx,dy,w,h);ctx.globalCompositeOperation='source-over';ctx.globalAlpha=ga;}
   return true;}
  sprUnit=function(name,x,y,r,face,fr,o){if(name==='hero'&&heroOk()&&!(o&&o.tint)){try{if(drawHero(x,y,r,face,fr,o))return true;}catch(e){console.warn(e);}}if(CUR&&bakedOn()&&(!(o&&o.tint)||CUR.utype==='rboss')&&bossM(name)){try{if(drawBoss(name,CUR,x,y,r,face,fr,o))return true;}catch(e){console.warn(e);}}return _su.apply(this,arguments);};
