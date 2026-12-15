@@ -166,24 +166,18 @@ def smoke_layer(m, heading, box, P, c, shape):
             fx, fy = x - ix, y - iy
             A[iy, ix] += wgt * (1 - fx) * (1 - fy); A[iy, ix + 1] += wgt * fx * (1 - fy)
             A[iy + 1, ix] += wgt * (1 - fx) * fy; A[iy + 1, ix + 1] += wgt * fx * fy
-    # (source point, length in px, side, strength): tail wisps are short and few, fan wisps long
-    srcs = []
-    for name in sorted(k for k in m.points if k.startswith('smt')):
-        if int(name[3:]) >= 10: srcs.append((m.points[name][0], rng.uniform(34, 52), 1 if int(name[3:]) % 8 == 4 else -1, 1.0, False)); srcs.append((m.points[name][0], rng.uniform(26, 40), -1 if int(name[3:]) % 8 == 4 else 1, .8, False)) if int(name[3:]) in (14, 20) else None
-    fanp = [k for k in sorted(m.points) if k.startswith('smf')]
-    for name in (fanp[0], fanp[2], fanp[4], fanp[6], fanp[8], fanp[10]):
-        srcs.append((m.points[name][0], rng.uniform(62, 95), rng.choice([-1, 1]), 1.35, True))
-    for q3, Lpx, side, strength, fan in srcs:
-        q = scr(q3); N = int(Lpx * SS / step)
-        if fan:
-            d = q - root; d = d / (np.linalg.norm(d) + 1e-6); d = d * .7 + back * .5
-        else:
-            ang = rng.uniform(.55, 1.0); d = back * math.cos(ang) + perp * side * math.sin(ang)
-        d = d / np.linalg.norm(d); pos = q.copy(); seed = rng.uniform(0, TAU)
-        pts = []
+    def stamp(pts, strength, seed, full=False):
+        for pos, u_ in pts:
+            ed = edge_dist(pos)
+            env = (min(1.0, u_ / .08) * (1 - u_) ** 1.15 if not full else min(1.0, u_ / .1, (1 - u_) / .1)) * min(1.0, max(0.0, (ed - MG) / (FADE - MG)))
+            wid = .35 + .65 * math.sin(math.pi * min(1.0, u_ * 1.25)) ** .8      # swells mid-wisp, thin at both ends
+            b = 0 if wid < .5 else (1 if wid < .8 else 2)
+            splat(bufs[b], pos, strength * env * (.75 + .25 * math.sin(u_ * 9 + seed)))
+    def trace_wisp(q, d, Lpx, side, curl, seed):
+        N = int(Lpx * SS / step); d = d / np.linalg.norm(d); pos = q.copy(); pts = []
         for k in range(N):
             u_ = k / N
-            turn = side * (.012 + .085 * u_ ** 2) + .05 * math.sin(k * .09 + seed + ph) * (1 - u_)    # drifting S-curve ending in a curl
+            turn = side * (.012 + curl * u_ ** 2) + .05 * math.sin(k * .09 + seed + ph) * (1 - u_)    # drifting S-curve ending in a curl
             ed = edge_dist(pos)
             if ed < FADE:                                                  # near the cell edge: curl inward, toward the unit
                 tc = ctr - pos; tc = tc / (np.linalg.norm(tc) + 1e-6)
@@ -192,16 +186,42 @@ def smoke_layer(m, heading, box, P, c, shape):
             pos = pos + d * step
             if edge_dist(pos) < MG: break
             pts.append((pos.copy(), u_))
-        for pos, u_ in pts:
-            ed = edge_dist(pos)
-            env = min(1.0, u_ / .08) * (1 - u_) ** 1.15 * min(1.0, max(0.0, (ed - MG) / (FADE - MG)))
-            wid = .35 + .65 * math.sin(math.pi * min(1.0, u_ * 1.25)) ** .8      # swells mid-wisp, thin at both ends
-            b = 0 if wid < .5 else (1 if wid < .8 else 2)
-            splat(bufs[b], pos, strength * env * (.75 + .25 * math.sin(k * .0 + u_ * 9 + seed)))
+        return pts
+    # tail: thin wisps peeling off the flanks (v7: brighter and longer)
+    for name in sorted(k for k in m.points if k.startswith('smt')):
+        n_ = int(name[3:])
+        if n_ < 10: continue
+        q = scr(m.points[name][0]); sd = 1 if n_ % 8 == 4 else -1
+        for L_, sd_, stg in ((rng.uniform(46, 70), sd, 1.2), (rng.uniform(34, 54), -sd, .9) if n_ in (14, 20) else (0, 0, 0)):
+            if not L_: continue
+            ang = rng.uniform(.55, 1.0); d = back * math.cos(ang) + perp * sd_ * math.sin(ang)
+            stamp(trace_wisp(q, d, L_, sd_, .085, rng.uniform(0, TAU)), stg, 0.0)
+    # fan (v7): a flowing sheet that starts AT the fan and wraps it. (a) rim arcs hugging the fan edge, (b) overlapping curls that
+    # leave the rim tangentially and then sweep back, (c) curls rising from inside the membrane and spilling over the rim.
+    fanp = [scr(m.points[k][0]) for k in sorted(k for k in m.points if k.startswith('smf'))]
+    def outward(pt):
+        v = pt - root; return v / (np.linalg.norm(v) + 1e-6)
+    for off, stg in ((2.5 * SS, .75), (6.0 * SS, .45)):                 # three concentric rim wisps
+        rim = []
+        for a, b in zip(fanp, fanp[1:]):
+            for t_ in np.linspace(0, 1, 9, endpoint=False):
+                pt = a * (1 - t_) + b * t_; rim.append(pt + outward(pt) * off)
+        rim.append(fanp[-1] + outward(fanp[-1]) * off)
+        stamp([(pt, i_ / (len(rim) - 1)) for i_, pt in enumerate(rim)], stg, 1.0 + off, full=True)
+    for k_, q in enumerate(fanp):
+        o = outward(q); tg = np.array([-o[1], o[0]])
+        for j_ in range(2):
+            side = 1 if (k_ + j_) % 2 == 0 else -1
+            d = o * .55 + tg * side * .8 + back * .35                       # leave the rim along it, then peel off
+            start = q + o * rng.uniform(0, 2.5) * SS
+            stamp(trace_wisp(start, d, rng.uniform(44, 88), side, .12, rng.uniform(0, TAU)), .8, 2.0)
+    for k_ in (2, 5, 8):
+        q = root + (fanp[k_] - root) * rng.uniform(.55, .75); o = outward(fanp[k_]); side = rng.choice([-1, 1])
+        stamp(trace_wisp(q, o * .8 + back * .3, rng.uniform(46, 80), side, .1, rng.uniform(0, TAU)), .6, 3.0)
     D = np.zeros_like(bufs[0])
     for B, sg in zip(bufs, SIG): D += gaussian_filter(B, sg) * step * 2.5066 * sg
     D = D.reshape(H, SS, W, SS).mean((1, 3))
-    D = np.clip(D, 0, 1) ** 1.15
+    D = (1 - np.exp(-D * 1.5)) ** 1.1                                  # soft saturation: overlaps build up without becoming a solid sheet
     yy, xx = np.mgrid[0:H, 0:W]; edge = np.clip((np.minimum(np.minimum(xx, W - 1 - xx), np.minimum(yy, H - 1 - yy)) - 2) / 5.0, 0, 1)
     return np.clip(D * edge, 0, 1)
 
@@ -209,7 +229,7 @@ def smoke_layer(m, heading, box, P, c, shape):
 def add_smoke(rgba, D):
     """smoke sits under the body (body occludes it) with a faint veil over the tail; colour deepens to a hot mint where dense."""
     rgb, a = rgba[..., :3], rgba[..., 3:4]; d = D[..., None]
-    sc = SMOKE * (1 - d) + SMOKE_HOT * d
+    sc = SMOKE * (1 - d * .7) + SMOKE_HOT * d * .7
     sa = d * .8
     A = a + sa * (1 - a)
     out = (rgb * a + sc * sa * (1 - a)) / np.maximum(A, 1e-6)
