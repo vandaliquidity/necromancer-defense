@@ -143,50 +143,66 @@ def post_risen(img, E):
 
 
 def smoke_layer(m, heading, box, P, c, shape):
-    """baked spectral smoke: wispy streamlines that peel off the tail flanks and stream out of the fan, curling as they go and
-    thinning/widening with translucent falloff. Deterministic per source; the curl phase follows the walk cell so it flows."""
+    """v6 baked spectral smoke: a few long, thin, well-separated curling wisps (sharp-edged, translucent, fading at the tips) that peel
+    off the tail and stream out of the fan. Every wisp is tapered to zero well before it reaches the render box edge and steers
+    inward as it nears it, so nothing can be cut at the cell edge. Curl phase follows the walk cell so the wisps flow."""
     from scipy.ndimage import gaussian_filter
     H, W = shape; SS = 3; x0, y0 = box[0], box[1]
     ca, sa = math.cos(heading), math.sin(heading)
     def scr(q):
         wx = ca * q[0] - sa * q[1]; wy = sa * q[0] + ca * q[1]
         return np.array([(wx - x0) * P * SS, (wy - C_ * q[2] - y0) * P * SS])
-    thin = np.zeros((H * SS, W * SS)); wide = np.zeros_like(thin)
+    SIG = (.8 * SS, 1.25 * SS, 1.8 * SS)                                 # thin / medium / wide wisp cores (sharp edges, no fuzz)
+    bufs = [np.zeros((H * SS, W * SS)) for _ in SIG]
     back = np.array([-ca, -sa]); perp = np.array([-back[1], back[0]])
     ph = (c / 6.0 if c < 6 else 0.0) * TAU
-    root = scr(m.points['smroot'][0])
-    rng = np.random.RandomState(4242); step = 1.1 * SS
+    root = scr(m.points['smroot'][0]); ctr = np.array([W * SS / 2.0, H * SS / 2.0])
+    rng = np.random.RandomState(4242); step = .8 * SS
+    MG = 7 * SS; FADE = 16 * SS                                          # hard keep-out margin and taper distance from the box edge
+    def edge_dist(pt): return min(pt[0], W * SS - 1 - pt[0], pt[1], H * SS - 1 - pt[1])
     def splat(A, pt, wgt):
         x, y = pt; ix, iy = int(x), int(y)
         if 0 <= ix < A.shape[1] - 1 and 0 <= iy < A.shape[0] - 1:
             fx, fy = x - ix, y - iy
             A[iy, ix] += wgt * (1 - fx) * (1 - fy); A[iy, ix + 1] += wgt * fx * (1 - fy)
             A[iy + 1, ix] += wgt * (1 - fx) * fy; A[iy + 1, ix + 1] += wgt * fx * fy
-    for name in sorted(k for k in m.points if k.startswith('smt') or k.startswith('smf')):
-        q = scr(m.points[name][0]); fan = name.startswith('smf')
-        tt = (int(name[3:]) - 10) / 14.0 if not fan else 1.0           # 0 at mid-tail .. 1 at the fan
-        for j in range(2 if fan else 3):
-            seed = rng.uniform(0, TAU); amp = rng.uniform(.6, 1.2); side = (1, -1)[j % 2] if not fan else rng.choice([-1, 1])
-            if fan:
-                d = q - root; d = d / (np.linalg.norm(d) + 1e-6); d = d * .8 + back * .4
-                N = int(rng.uniform(34, 52)); base = .9
-            else:
-                ang = rng.uniform(.5, 1.1); d = back * math.cos(ang) + perp * side * math.sin(ang)
-                N = int(rng.uniform(30, 50) * (.7 + .5 * tt)); base = .7 + .5 * tt
-            d = d / (np.linalg.norm(d) + 1e-6); pos = q.copy() + perp * side * rng.uniform(-2, 2) * SS
-            for k in range(N):
-                u_ = k / N
-                turn = amp * .11 * math.sin(k * .21 + seed + ph) + .03 * side
-                cs, sn = math.cos(turn), math.sin(turn); d = np.array([cs * d[0] - sn * d[1], sn * d[0] + cs * d[1]])
-                d = d + np.array([0, -.025]); d = d / np.linalg.norm(d)
-                pos = pos + d * step
-                wgt = base * (1 - u_) ** 1.3 * (.45 + .55 * math.sin(k * .37 + seed * 3 + ph) ** 2)
-                splat(thin, pos, wgt * (1 - u_)); splat(wide, pos, wgt * u_)
-    s1, s2 = 1.3 * SS, 3.6 * SS
-    D = gaussian_filter(thin, s1) * step * 2.5066 * s1 * .7 + gaussian_filter(wide, s2) * step * 2.5066 * s2 * .6
+    # (source point, length in px, side, strength): tail wisps are short and few, fan wisps long
+    srcs = []
+    for name in sorted(k for k in m.points if k.startswith('smt')):
+        if int(name[3:]) >= 10: srcs.append((m.points[name][0], rng.uniform(34, 52), 1 if int(name[3:]) % 8 == 4 else -1, 1.0, False)); srcs.append((m.points[name][0], rng.uniform(26, 40), -1 if int(name[3:]) % 8 == 4 else 1, .8, False)) if int(name[3:]) in (14, 20) else None
+    fanp = [k for k in sorted(m.points) if k.startswith('smf')]
+    for name in (fanp[0], fanp[2], fanp[4], fanp[6], fanp[8], fanp[10]):
+        srcs.append((m.points[name][0], rng.uniform(62, 95), rng.choice([-1, 1]), 1.35, True))
+    for q3, Lpx, side, strength, fan in srcs:
+        q = scr(q3); N = int(Lpx * SS / step)
+        if fan:
+            d = q - root; d = d / (np.linalg.norm(d) + 1e-6); d = d * .7 + back * .5
+        else:
+            ang = rng.uniform(.55, 1.0); d = back * math.cos(ang) + perp * side * math.sin(ang)
+        d = d / np.linalg.norm(d); pos = q.copy(); seed = rng.uniform(0, TAU)
+        pts = []
+        for k in range(N):
+            u_ = k / N
+            turn = side * (.012 + .085 * u_ ** 2) + .05 * math.sin(k * .09 + seed + ph) * (1 - u_)    # drifting S-curve ending in a curl
+            ed = edge_dist(pos)
+            if ed < FADE:                                                  # near the cell edge: curl inward, toward the unit
+                tc = ctr - pos; tc = tc / (np.linalg.norm(tc) + 1e-6)
+                cr = d[0] * tc[1] - d[1] * tc[0]; turn += np.clip(cr, -1, 1) * .12 * (1 - ed / FADE)
+            cs, sn = math.cos(turn), math.sin(turn); d = np.array([cs * d[0] - sn * d[1], sn * d[0] + cs * d[1]])
+            pos = pos + d * step
+            if edge_dist(pos) < MG: break
+            pts.append((pos.copy(), u_))
+        for pos, u_ in pts:
+            ed = edge_dist(pos)
+            env = min(1.0, u_ / .08) * (1 - u_) ** 1.15 * min(1.0, max(0.0, (ed - MG) / (FADE - MG)))
+            wid = .35 + .65 * math.sin(math.pi * min(1.0, u_ * 1.25)) ** .8      # swells mid-wisp, thin at both ends
+            b = 0 if wid < .5 else (1 if wid < .8 else 2)
+            splat(bufs[b], pos, strength * env * (.75 + .25 * math.sin(k * .0 + u_ * 9 + seed)))
+    D = np.zeros_like(bufs[0])
+    for B, sg in zip(bufs, SIG): D += gaussian_filter(B, sg) * step * 2.5066 * sg
     D = D.reshape(H, SS, W, SS).mean((1, 3))
-    D = 1 - np.exp(-D * 1.6)
-    yy, xx = np.mgrid[0:H, 0:W]; edge = np.clip(np.minimum(np.minimum(xx, W - 1 - xx), np.minimum(yy, H - 1 - yy)) / 10.0, 0, 1)
+    D = np.clip(D, 0, 1) ** 1.15
+    yy, xx = np.mgrid[0:H, 0:W]; edge = np.clip((np.minimum(np.minimum(xx, W - 1 - xx), np.minimum(yy, H - 1 - yy)) - 2) / 5.0, 0, 1)
     return np.clip(D * edge, 0, 1)
 
 
@@ -194,10 +210,10 @@ def add_smoke(rgba, D):
     """smoke sits under the body (body occludes it) with a faint veil over the tail; colour deepens to a hot mint where dense."""
     rgb, a = rgba[..., :3], rgba[..., 3:4]; d = D[..., None]
     sc = SMOKE * (1 - d) + SMOKE_HOT * d
-    sa = d * .72
+    sa = d * .8
     A = a + sa * (1 - a)
     out = (rgb * a + sc * sa * (1 - a)) / np.maximum(A, 1e-6)
-    out = out + sc * d * .18 * a                                         # faint veil where it drifts over the body
+    out = out + sc * d * .1 * a                                         # faint veil where it drifts over the body
     return (np.clip(np.concatenate([out, A], -1), 0, 1) * 255 + .5).astype(np.uint8)
 
 
@@ -242,10 +258,10 @@ def bake_risen(pool, meta, out, P):
     from PIL import Image
     samp = [(leviathan(ph, a_, st, risen=True).scale(1.28).prims, math.radians(h)) for st in (0, 2) for h in range(0, 360, 30)
             for ph, a_ in ((0, 0), (.25, 0), (.5, 0), (.75, 0), (0, 1))]
-    bb = rig.bounds_for(samp); box = rig.box_for(bb, P, pad=4)          # v5: smoke fades out at the cell edge; tight pad keeps memory down
+    bb = rig.bounds_for(samp); box = rig.box_for(bb, P, pad=10)         # v6: room for the long wisps; they are tapered to zero before the box edge
     x0, y0, W, H = box; nc = 7
     res = [pool.map(_risen_job, [(st, d, c, box, P) for d in range(32) for c in range(nc)], chunksize=4) for st in range(3)]
-    cx0, cy0, cx1, cy1 = bake2.crop_box([[r[0] for r in rs] for rs in res])
+    cx0, cy0, cx1, cy1 = bake2.crop_box([[r[0] for r in rs] for rs in res], thr=1, pad=3)      # v6: crop at alpha>=2 + 3px, so cell edges are ~0 alpha
     W, H = cx1 - cx0, cy1 - cy0
     R = dict(w=W, h=H, ax=round(-x0 * P - cx0, 2), ay=round(-y0 * P - cy0, 2), nc=nc, walk=6, dirs=32, el='soul', files=[])
     for st in range(3):
