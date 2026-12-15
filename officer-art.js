@@ -93,7 +93,8 @@
       const tier = tierOf(u); if (!tier) return fn.apply(this, arguments);
       const name = isHero ? 'hero' : u.utype, sp = isHero ? 'hero' : (MSPR[u.utype] || ''), ok = SPR[sp] && sprReady && sprOn;
       const lift = typeof wallLift === 'function' ? wallLift(u) : 0, g = ctx;
-      const drawPart = part => { g.save(); if (lift) g.translate(0, -lift); try { if (ok && covered.has(name) || name === 'hero' && ok) layer(u, name, sp, part, tier); else if (u.utype === 'golem') golem(u, tier, part); } finally { g.restore(); } };
+      const remodel = isHero && window.__baked2 && __baked2.heroModel && __baked2.heroModel(u); // the baked Necromancer forms carry their own armour
+      const drawPart = part => { if (remodel) return; g.save(); if (lift) g.translate(0, -lift); try { if (ok && covered.has(name) || name === 'hero' && ok) layer(u, name, sp, part, tier); else if (u.utype === 'golem') golem(u, tier, part); } finally { g.restore(); } };
       drawPart('back'); const res = fn.apply(this, arguments); drawPart('front');
       g.save(); if (lift) g.translate(0, -lift); glow(u, tier, t || 0); motes(u); g.restore();
       return res;

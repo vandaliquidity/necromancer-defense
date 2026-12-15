@@ -49,7 +49,21 @@
     Soulmark.paint(ctx,z,x,y,r,face,o?.sc??1,t,br,G.fxLow);
   api.lastBoss=n;api.lastBossOwner=z.utype==='rboss'?'revived':'enemy';api.lastBossFile=M.files[st];api.lastBossPhase=pose?.phase;api.draws++;if(z.utype==='rboss')api.risenDraws=(api.risenDraws||0)+1;return true;}
  const _su=sprUnit;
- sprUnit=function(name,x,y,r,face,fr,o){if(CUR&&bakedOn()&&(!(o&&o.tint)||CUR.utype==='rboss')&&bossM(name)){try{if(drawBoss(name,CUR,x,y,r,face,fr,o))return true;}catch(e){console.warn(e);}}return _su.apply(this,arguments);};
+ // ---------------------------------------------------------------- Necromancer (v5.8.14 remodel): four baked forms, 32 headings, 6 walk cells + 1 cast cell.
+ // Form by hero level: 0 hooded mage Lv1-4, 1 skull pauldrons + gold ribcage Lv5-12, 2 unhooded lich Lv13-20, 3 horned crown Lv21-25 (the odd tiers of
+ // officer-art's HERO_LV 5/13/21). Visual only; only the active form's sheet stays decoded (the shared 25 s idle eviction drops the others).
+ const heroForm=u=>{const L=(u&&u.level)||1;return L<5?0:L<13?1:L<21?2:3;};
+ const heroOk=()=>bakedOn()&&B.hero&&!window.necroOff&&!/necro=0/.test(location.search);
+ api.heroModel=u=>{if(!u||u!==(typeof G!=='undefined'&&G.hero)||!heroOk())return false;const H=B.hero;return !!api.IMG[H.files[heroForm(u)]];};
+ api.heroForm=heroForm;
+ function drawHero(x,y,r,face,fr,o){const H=B.hero,u=G.hero,f=H.files[heroForm(u)],im=img(f);if(!im)return false;
+  api.lastHeroFile=f;const s=(r/H.r0)/H.P,di=dir32(face),walkN=H.walk;
+  const c=fr>=4?H.nc-1:Math.floor((((u&&u.anim)||0)*2/4)%1*walkN+walkN)%walkN;
+  const [sx,sy]=cell(H,di*H.nc+c),dx=x-H.ax*s,dy=y+r*.35-H.ay*s-((o&&o.lift)||0),w=H.w*s,h=H.h*s;
+  ctx.drawImage(im,sx,sy,H.w,H.h,dx,dy,w,h);
+  if(o&&o.flash>0){const ga=ctx.globalAlpha;ctx.globalCompositeOperation='lighter';ctx.globalAlpha=ga*Math.min(1,o.flash*6)*(o.fa||.55);ctx.drawImage(im,sx,sy,H.w,H.h,dx,dy,w,h);ctx.globalCompositeOperation='source-over';ctx.globalAlpha=ga;}
+  return true;}
+ sprUnit=function(name,x,y,r,face,fr,o){if(name==='hero'&&heroOk()&&!(o&&o.tint)){try{if(drawHero(x,y,r,face,fr,o))return true;}catch(e){console.warn(e);}}if(CUR&&bakedOn()&&(!(o&&o.tint)||CUR.utype==='rboss')&&bossM(name)){try{if(drawBoss(name,CUR,x,y,r,face,fr,o))return true;}catch(e){console.warn(e);}}return _su.apply(this,arguments);};
  // Revived bosses use the same sculpted body, damage stages and walk cycle. Their
  // existing soul aura/health bar carries ownership; a flat green legacy tint must not replace the model.
  const _rb=drawRBoss;
