@@ -136,21 +136,59 @@ def tile_mud(n=512, seed=21):
     return finish(c, 1.15)
 
 
+def _ridge(n, beta, seed):
+    """periodic ridged noise: thin meandering crests (organic crack lines, no cells)."""
+    return 1 - np.abs(2 * pn(n, beta, seed) - 1)
+
+
+def _blades(n, seed, count, lmin, lmax, width=1):
+    """periodic layer of short thin curved strokes (frosted grass blades / twigs), 0..1."""
+    from PIL import ImageDraw
+    rng = np.random.RandomState(seed); big = Image.new('L', (n * 3, n * 3), 0); d = ImageDraw.Draw(big)
+    for _ in range(count):
+        x, y = rng.rand(2) * n; a = rng.rand() * TAU; L = lmin + rng.rand() * (lmax - lmin); bend = (rng.rand() - .5) * .9
+        pts = []
+        for t in np.linspace(0, 1, 6):
+            aa = a + bend * t; pts.append((x + math.cos(aa) * L * t, y + math.sin(aa) * L * t))
+        v = int(120 + rng.rand() * 135)
+        for ox in (0, n, 2 * n):
+            for oy in (0, n, 2 * n): d.line([(px + ox, py + oy) for px, py in pts], fill=v, width=width)
+    a = np.asarray(big, np.float64) / 255.0
+    return np.maximum.reduce([a[oy:oy + n, ox:ox + n] for ox in (0, n, 2 * n) for oy in (0, n, 2 * n)])
+
+
+def _soft(x, k=2):
+    for _ in range(k): x = (x + np.roll(x, 1, 0) + np.roll(x, -1, 0) + np.roll(x, 1, 1) + np.roll(x, -1, 1)) / 5
+    return x
+
+
 def tile_frost(n=512, seed=31):
-    d1, d2, cid = voronoi(n, 7, seed, .8)
-    rng = np.random.RandomState(seed + 2); tintc = rng.rand(7 * 7)
-    t = tintc[cid]
-    edge = d2 - d1
-    a = mixc(np.tile(hexc('#33373d'), (n, n, 1)), np.tile(hexc('#5e646c'), (n, n, 1)), np.clip(.3 + .6 * t + .25 * (pn(n, 1.8, seed + 3) - .5), 0, 1))
-    crack = sstep(.045, .0, edge)
-    bevel = sstep(0.0, .22, edge)
-    d1b, d2b, _ = voronoi(n, 17, seed + 7, .9); fine = sstep(.03, .0, d2b - d1b) * .35
-    h = bevel * .3 + .2 * pn(n, 2.0, seed + 4) - crack * .3
-    frost = sstep(.42, .7, pn(n, 1.6, seed + 5) + .25 * crack + .2 * (1 - bevel))
-    a = a * (1 - crack[..., None] * .5) * (1 - fine[..., None] * .6)
-    a = mixc(a, np.tile(hexc('#dfe8f3'), (n, n, 1)), frost * (.6 + .4 * pn(n, .3, seed + 6)))
-    c = lit(a, h, k=2.0, ao=.6, amb=.6, dif=.85, tint=(.9, .96, 1.06))
-    return finish(c, 1.15)
+    """round 3: moonlit hoarfrost, no cells / polygons.  RGBA: a feathered, lacy frost film whose alpha thins out in
+    organic noise, thick rime on the lips of meandering cracks, crystalline sparkle; the dark ground shows through."""
+    body = pn(n, 2.2, seed + 5) * .6 + pn(n, 1.5, seed + 6) * .4
+    cr = _ridge(n, 2.4, seed + 1); core = sstep(.955, .985, cr); lip = sstep(.86, .95, cr) * (1 - core)
+    cr2 = _ridge(n, 1.9, seed + 2); core2 = sstep(.965, .99, cr2) * sstep(.45, .65, pn(n, 2.0, seed + 3))
+    spk = sstep(.62, .8, pn(n, .6, seed + 7)) * sstep(.35, .6, body)                        # ice crystals
+    bl = _blades(n, seed + 9, 420, 6, 16) * .8
+    alpha = sstep(.28, .78, body) * .75 + lip * .7 + spk * .2 + bl * .35
+    alpha = alpha * (1 - core * .9) * (1 - core2 * .7)
+    alpha = np.clip(_soft(alpha, 1), 0, 1)
+    a = mixc(np.tile(hexc('#7f8c9c'), (n, n, 1)), np.tile(hexc('#dfe7f1'), (n, n, 1)), np.clip(.35 + .5 * body + .4 * lip + .3 * spk + .3 * bl, 0, 1))
+    h = body * .35 + lip * .25 + spk * .2 + bl * .15
+    c = lit(a, h, k=1.4, ao=.35, amb=.72, dif=.6, tint=(.92, .97, 1.06))
+    c = finish(c, 1.08)
+    return np.dstack([c, alpha])
+
+
+def tile_rime(n=512, seed=91):
+    """round 3: thin rime that reaches past the frost patches: crystals along fine cracks and on grass blades (RGBA)."""
+    cr = _ridge(n, 2.2, seed + 1); lip = sstep(.9, .965, cr) * (1 - sstep(.975, .995, cr))
+    lip = lip * sstep(.3, .6, pn(n, 2.0, seed + 2))
+    bl = _blades(n, seed + 3, 900, 5, 14)
+    spk = sstep(.72, .86, pn(n, .5, seed + 4))
+    alpha = np.clip(lip * .7 + bl * .75 + spk * .45, 0, 1) * (.55 + .45 * pn(n, 2.0, seed + 5))
+    a = mixc(np.tile(hexc('#a9b6c6'), (n, n, 1)), np.tile(hexc('#eef3fa'), (n, n, 1)), np.clip(.4 + .6 * bl + .4 * spk, 0, 1))
+    return np.dstack([a, np.clip(alpha, 0, 1)])
 
 
 def tile_lane(n=512, seed=41):
@@ -191,10 +229,10 @@ def tile_snow(n=512, seed=61):
     hs = n // 8; st = pn(hs, 2.2, seed + 2, shape=(hs, n)); rows = np.arange(n) / 8.0
     i0 = np.floor(rows).astype(int) % hs; i1 = (i0 + 1) % hs; f = (rows - np.floor(rows))[:, None]
     rip = st[i0] * (1 - f) + st[i1] * f                                   # soft wind ripples
-    rock = sstep(.9, .93, pn(n, 2.6, seed + 4))
+    rock = sstep(.89, .97, pn(n, 2.6, seed + 4)) * (.55 + .45 * sstep(.35, .7, pn(n, .9, seed + 8)))   # round 3: feathered, snow-dusted stones
     hh = h + .08 * rip + rock * .35
     a = mixc(np.tile(hexc('#9aa4b0'), (n, n, 1)), np.tile(hexc('#dde3ea'), (n, n, 1)), np.clip(.2 + h * .9, 0, 1))
-    a = mixc(a, np.tile(hexc('#3b3b3d'), (n, n, 1)), rock * .85)
+    a = mixc(a, np.tile(hexc('#3b3b3d'), (n, n, 1)), rock * .7)
     a = a * .86
     c = lit(a, hh, k=.9, ao=.45, amb=.66, dif=.7, tint=(.93, .97, 1.04))
     return finish(c, 1.05)
@@ -224,7 +262,7 @@ def tile_ash(n=512, seed=81):
     return finish(c, 1.08)
 
 
-TILES = {'snow': tile_snow, 'slush': tile_slush, 'ash': tile_ash, 'soil': tile_soil, 'grass': tile_grass, 'mud': tile_mud, 'frost': tile_frost, 'lane': tile_lane, 'flag': tile_flag}
+TILES = {'snow': tile_snow, 'slush': tile_slush, 'ash': tile_ash, 'soil': tile_soil, 'grass': tile_grass, 'mud': tile_mud, 'frost': tile_frost, 'rime': tile_rime, 'lane': tile_lane, 'flag': tile_flag}
 
 
 def tile_job(name):

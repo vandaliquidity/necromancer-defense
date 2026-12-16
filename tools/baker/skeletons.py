@@ -106,10 +106,10 @@ GLOWS = ('skeye', 'skglow', 'skorb', 'skhot')
 
 # ------------------------------------------------------------------ units (cell layout copied from the old body atlas)
 UNITS = {
-    'm_warrior': dict(up=1.32, w=107, h=107, ax=53.0, ay=64.92, P=2.2, r=9, sz=17.8, sw=4.6, hz=23.2, hr=3.1, lean=0.0, hip=9.5, td=3.0, kind='warrior'),
-    'm_mage':    dict(up=1.32, w=106, h=106, ax=52.5, ay=63.1, P=2.2, r=8, sz=17.2, sw=5.0, hz=21.4, hr=3.5, lean=0.0, hip=8.0, td=3.4, kind='mage', staff=(7.0, 4.6)),
-    'm_archer':  dict(up=1.32, w=96, h=96, ax=47.5, ay=58.1, P=2.2, r=8, sz=15.2, sw=4.4, hz=20.6, hr=3.2, lean=0.5, hip=8.0, td=2.8, kind='archer'),
-    'm_runner':  dict(up=1.32, w=96, h=96, ax=47.5, ay=58.1, P=2.2, r=8, sz=12.4, sw=4.2, hz=16.4, hr=2.9, lean=2.2, hip=6.5, td=2.6, kind='runner'),
+    'm_warrior': dict(up=1.32, w=107, h=107, ax=53.0, ay=64.92, P=2.2, r=9, sz=17.8, sw=4.6, hz=23.2, hr=3.1, lean=0.0, hip=9.5, td=3.0, kind='warrior', hunch=.8),
+    'm_mage':    dict(up=1.32, w=106, h=106, ax=52.5, ay=63.1, P=2.2, r=8, sz=17.2, sw=5.0, hz=21.4, hr=3.5, lean=0.0, hip=8.0, td=3.4, kind='mage', staff=(7.0, 4.6), hunch=.5),
+    'm_archer':  dict(up=1.32, w=96, h=96, ax=47.5, ay=58.1, P=2.2, r=8, sz=15.2, sw=4.4, hz=20.6, hr=3.2, lean=0.5, hip=8.0, td=2.8, kind='archer', hunch=.6),
+    'm_runner':  dict(up=1.32, w=96, h=96, ax=47.5, ay=58.1, P=2.2, r=8, sz=12.4, sw=4.2, hz=16.4, hr=2.9, lean=2.2, hip=6.5, td=2.6, kind='runner', hunch=1.7),
     'm_golem':   dict(w=150, h=150, ax=74.0, ay=92.0, P=2.2, r=14, kind='golem', S=1.0),
     'm_colossus': dict(w=221, h=221, ax=110.0, ay=136.5, P=2.2, r=20, kind='golem', S=1.45, spikes=1),
 }
@@ -429,7 +429,237 @@ def horn(m, base, dvec, length=6, curl=.3, d=1.4, n=4, mat='dbone'):
     bones.chain(m, pts, d, d * .12, mat, joints=False)
 
 
-BUILDERS = {'warrior': warrior, 'mage': mage, 'archer': archer, 'runner': runner, 'golem': golem}
+
+# ------------------------------------------------------------------ round 3: bare, thin, pale skeletons (concept A2)
+def m_pbone(ctx):
+    """pale aged bone: off-white to ivory on the exposed tops, tobacco grime settling in the joints and hollows."""
+    n = len(ctx['P']); P = ctx['P']
+    g = fbm(P * 1.1, 4, 611); s = fbm(P * np.array([.35, .35, 2.6]), 3, 612)
+    a = mix(col('#7e6f56', n), col('#e4d6b4', n), np.clip(.2 + .85 * g, 0, 1))
+    a = a * (.9 + .1 * s)[:, None]
+    stain = sstep(.55, .82, fbm(P * .5 + 4, 3, 613))
+    a = mix(a, col('#5e4c36', n), stain * .55)
+    green = sstep(.62, .9, fbm(P * .7 + 9, 3, 614))
+    a = mix(a, col('#7d8466', n), green * .25)
+    rid = np.abs(fbm(P * 1.6 + 20, 3, 615) - .5) * 2
+    a = a * (1 - sstep(.06, .0, rid) * .45)[:, None]                          # hairline cracks
+    return a, None, None
+
+
+MATS['pbone'] = m_pbone
+MATS['skeyed'] = m_emit('#8dffbd', 1.35, '#0c0c0c')
+materials.EMISSIVE.add('skeyed')
+GLOWS = GLOWS + ('skeyed',)
+
+
+def PL(a, b, d0, d1=None): seg(M[0], a, b, d0, d1, 'pbone')
+
+
+def PB(p, d): ball(M[0], p, d, 'pbone')
+
+
+def bpose(U, p):
+    """hunch / lunge parameters for the bare skeletons."""
+    hunch = U.get('hunch', 1.4); a = p['atk']
+    if a == 0: hunch -= .5
+    elif a == 1: hunch += 1.2
+    elif a == 2: hunch += .7
+    if p['walking']: hunch += .25
+    return hunch + .25 * math.sin(p.get('idle', 0) / 4 * TAU) * (not p['walking'] and a is None)
+
+
+def b_legs(U, p, stride=3.4, d=.62, crouch=.9):
+    hip = U['hip'] * crouch; bob = p['bob'] * 1.4
+    for s in (1, -1):
+        if p['walking']:
+            f, l = rig.walk(p['ph'], s); f *= 1.15
+        elif p['atk'] is not None:
+            f, l = ((.75 if s > 0 else -.7), 0) if p['atk'] >= 1 else ((-.3 if s > 0 else .45), 0)
+        else:
+            f, l = (.35 * s - .05, 0)
+        H = V(-.2, s * 1.35, hip + bob); F = V(f * stride, s * 1.9, l * 1.8 + .55)
+        Lk = U['hip'] * .56
+        K = ik2(H, F, Lk, Lk, (1, 0, .15))
+        PL(H, K, d, d * .8); PB(K + V(.2, 0, 0), d * 1.35)                                     # femur, knee
+        sd = V(0, s * .26, 0)
+        PL(K + sd, F + sd, d * .62, d * .5); PL(K - sd * .7, F - sd * .7, d * .4, d * .32)      # tibia + fibula
+        PB(F, d * .95)
+        PL(F + V(-.5, 0, -.2), F + V(1.6, 0, -.4), d * .8, d * .45)
+        for t in (-1, 0, 1): PL(F + V(1.4, t * .32, -.4), F + V(2.5, t * .42, -.52), .26, .18)
+    return hip + bob
+
+
+def b_torso(U, p, hz0):
+    """pelvis, a long curved spine leaning forward, an open ribcage (ground shows between the ribs), clavicles."""
+    m = M[0]; hunch = bpose(U, p); sw = U['sw'] * .85
+    pel = V(0, 0, hz0 + .3)
+    m.sphere(tuple(pel + V(0, 0, .2)), (2.0, 3.6, 1.5), 'pbone')                               # pelvis wings
+    m.sphere(tuple(pel + V(-.8, 0, .5)), (1.0, 1.6, 1.3), 'pbone')                             # sacrum
+    for sg in (1, -1): m.sphere(tuple(pel + V(.5, sg * 1.2, -.4)), (.9, .9, .8), 'void')       # hip sockets
+    top = V(hunch, 0, U['sz'] * .97 + p['bob'] * 1.2)
+    mid = (pel + top) / 2 + V(-1.1, 0, 0)                                                      # spine bows backwards
+    bones.chain(m, [pel + V(-.6, 0, .9), mid, top], .62, .5, mat='pbone', joints=True)
+    up = unit_vec(top - pel); fw = unit_vec(np.cross(V(0, 1, 0), up) * -1)
+    if fw[0] < 0: fw = -fw
+    zt = top - up * 1.0
+    for k in range(5):
+        c = zt - up * (k * 1.05); w = sw * (1.0 - .09 * k)
+        for sg in (1, -1):
+            bones.rib(m, tuple(c - fw * .7), tuple(c + fw * .5 + V(0, sg * w * 1.08, 0) - up * .25), tuple(c + fw * (U['td'] * .9) + V(0, sg * .35, 0) - up * .85), d0=.5, d1=.4, n=5)
+    PL(zt + fw * U['td'] * .95 + up * .3, zt + fw * U['td'] * .85 - up * 4.2, .55, .4)          # sternum
+    shl = top + V(-.1, -sw, -.1); shr = top + V(-.1, sw, -.1)
+    for sh in (shl, shr):
+        PL(zt + fw * U['td'] * .9 + up * .5, sh, .42, .4); PB(sh, .95)                       # clavicle, shoulder knob
+        PL(sh + V(-1.0, 0, -.3), sh + V(-.6, 0, -2.6), .9, .3)                                # scapula
+    return shl, shr, top, up, fw
+
+
+def b_head(U, p, top, up, fw, tilt=0.0, low=1.0):
+    m = M[0]; hr = U['hr']
+    Hc = top + up * 2.0 + fw * .35 * low - V(0, 0, .2 * low)
+    PL(top, Hc + V(-.6, 0, -.9), .5, .45)                                                       # neck vertebrae
+    s = hr * 2 / 6.6 * .52
+    with m.group(tuple(Hc), rz=tilt, ry=-10 - 8 * low):
+        m.sphere((-.3 * s, 0, .5 * s), (6.0 * s, 5.2 * s, 5.6 * s), 'pbone')                     # cranium
+        m.sphere((1.9 * s, 0, -1.5 * s), (3.4 * s, 4.6 * s, 3.2 * s), 'pbone')                   # cheekbones
+        for sg in (-1, 1):
+            m.sphere((2.75 * s, sg * 1.3 * s, -.2 * s), (2.1 * s, 2.0 * s, 2.0 * s), 'void')     # deep sockets
+            m.sphere((3.05 * s, sg * 1.25 * s, -.3 * s), (.75 * s, .7 * s, .7 * s), 'skeyed')   # small dim eye glow
+        m.box((3.5 * s, 0, -1.2 * s), (.7 * s, .8 * s, 1.1 * s), 'void')                         # nose hole
+        gape = .9 * s if p['atk'] == 1 else .35 * s
+        m.box((2.3 * s, 0, -3.3 * s - gape), (2.5 * s, 3.6 * s, 1.2 * s), 'pbone')               # jaw, open when striking
+        for t in (-1.2, -.4, .4, 1.2):
+            m.box((3.45 * s, t * .8 * s, -2.6 * s), (.45 * s, .5 * s, .8 * s), 'pbone')
+    return Hc
+
+
+def b_arm(sh, hand, s, d=.5, elbow=(-.7, .28, -.3)):
+    ln = max(np.linalg.norm(np.asarray(hand) - sh) * .53, 2.8)
+    El = ik2(sh, hand, ln, ln, V(elbow[0], s * elbow[1], elbow[2]))
+    PL(sh, El, d, d * .8); PB(El, d * 1.3)
+    PL(El, hand, d * .62, d * .5); PL(El + V(0, s * .26, -.15), hand + V(0, s * .26, 0), d * .4, d * .32)
+    PB(hand, d * 1.05)
+    return El
+
+
+def b_claw(hand, fwd, curl=1.0):
+    f = unit_vec(fwd)
+    for t in (-1, 0, 1):
+        q = hand + V(0, t * .32, 0); PL(q, q + f * 1.3 + V(0, 0, -.7 * curl), .24, .16)
+
+
+def strips(anchor_pts, p, n=4, mat='rag', seed=0, length=4.0, w=.9):
+    """thin ragged cloth strips hanging from points (no bulky cloth)."""
+    R = random.Random(seed)
+    for i in range(n):
+        a = anchor_pts[i % len(anchor_pts)] + V(R.uniform(-.4, .4), R.uniform(-.5, .5), 0)
+        sway = math.sin(p['ph'] * TAU + i * 1.7) * .7 + p['swing'] * .5
+        b = a + V(-.8 - sway * .6, R.uniform(-.4, .4), -length * R.uniform(.7, 1.1))
+        seg(M[0], a, b, w, w * .4, mat)
+
+
+def bare_warrior(U, p):
+    hz0 = b_legs(U, p); shl, shr, top, up, fw = b_torso(U, p, hz0); b_head(U, p, top, up, fw)
+    m = M[0]; a = p['atk']; sw = p['swing']; z = top[2]
+    strips([V(.4, -1.2, hz0 + .4), V(.6, 1.2, hz0 + .4), V(.9, 0, hz0 + .3)], p, n=3, seed=3, length=3.2)   # rotten loin rag
+    PL(V(-.2, -2.2, hz0 + .8), V(-.2, 2.2, hz0 + .8), .35, .35, ) if False else seg(m, V(.2, -2.0, hz0 + .7), V(.2, 2.0, hz0 + .7), .45, .45, 'leath')  # belt cord
+    # small battered buckler, held low and forward on the left
+    hl = V(top[0] + 2.9 - sw * 1.1, -U['sw'] * .55, z - 5.4) if a is None else V(top[0] + 3.8, -U['sw'] + .6, z - 4.2)
+    b_arm(shl, hl, -1)
+    sc = hl + V(.8, -.6, .2)
+    m.cyl(tuple(sc), 2.7, .45, 'skwood', rot=(0, 90, -15))
+    m.cyl(tuple(sc + V(-.1, 0, 0)), 2.95, .25, 'rust', rot=(0, 90, -15))
+    m.sphere(tuple(sc + V(.35, 0, 0)), .75, 'rust')
+    # rusty sword, right hand
+    if a is None:
+        hr_ = V(top[0] + 2.6 + sw * 1.6, U['sw'] * .6, z - 5.8); bd = unit_vec(V(1.0, .2, -.35))
+    elif a == 0:
+        hr_ = V(top[0] - 1.4, U['sw'] + 1.4, z + 2.6); bd = unit_vec(V(-.3, .2, 1.0))
+    elif a == 1:
+        hr_ = V(top[0] + 5.2, U['sw'] - .4, z - 2.6); bd = unit_vec(V(1.0, -.35, -.05))
+    else:
+        hr_ = V(top[0] + 4.0, U['sw'] - 1.6, z - 7.4); bd = unit_vec(V(.7, -.6, -.6))
+    b_arm(shr, hr_, 1)
+    seg(m, hr_ - bd * 1.3, hr_ + bd * .3, .45, .45, 'leath')
+    side = unit_vec(np.cross(bd, (0, 0, 1)) + 1e-6)
+    seg(m, hr_ + bd * .4 - side * 1.2, hr_ + bd * .4 + side * 1.2, .35, .35, 'rust')
+    rig.oriented_box(m, hr_ + bd * 5.0, (8.6, .8, .25), bd, 'rblade')
+    rig.oriented_box(m, hr_ + bd * 9.4, (1.0, .45, .2), bd, 'rblade')
+
+
+def bare_runner(U, p):
+    hz0 = b_legs(U, p, stride=4.0, d=.56, crouch=.82); shl, shr, top, up, fw = b_torso(U, p, hz0); b_head(U, p, top, up, fw, low=1.4)
+    m = M[0]; a = p['atk']; sw = p['swing']; z = top[2]
+    strips([shl + V(-.4, 0, 0), shr + V(-.4, 0, 0)], p, n=2, seed=8, length=3.0, w=.7)
+    for s_, sh in ((-1, shl), (1, shr)):
+        if a is None: hd = V(top[0] + 2.0 + s_ * sw * 2.4, s_ * U['sw'] * .7, z - 4.4)
+        elif a == 0: hd = V(top[0] - .8, s_ * (U['sw'] + 2.0), z + 1.6)
+        elif a == 1: hd = V(top[0] + 5.6, s_ * 1.4, z - 2.0)
+        else: hd = V(top[0] + 4.0, s_ * 3.0, z - 5.4)
+        b_arm(sh, hd, s_, d=.46)
+        bd = unit_vec(V(1, s_ * .3, -.35 if a is None else .05))
+        seg(m, hd - bd * .5, hd + bd * .5, .4, .4, 'leath')
+        rig.oriented_box(m, hd + bd * 2.6, (4.2, .6, .2), bd, 'rblade')                      # short hooked knives
+        rig.oriented_box(m, hd + bd * 4.7 + V(0, 0, -.4), (1.2, .45, .2), unit_vec(bd + V(0, 0, -1)), 'rblade')
+
+
+def bare_archer(U, p):
+    hz0 = b_legs(U, p, stride=3.0); shl, shr, top, up, fw = b_torso(U, p, hz0); b_head(U, p, top, up, fw, low=.8)
+    m = M[0]; a = p['atk']; z = top[2]
+    seg(m, shl + V(-.6, 0, .2), V(top[0] - 1.2, 1.6, hz0 + 1.0), .3, .3, 'leath')            # thin quiver strap
+    m.cyl(tuple(V(top[0] - 2.2, 1.2, z - 3.0)), 1.3, 5.6, 'leath', rot=(0, -22, 10))           # slim quiver
+    for t in range(3): seg(m, V(top[0] - 3.0 + t * .3, .9 + t * .3, z - .3), V(top[0] - 3.5 + t * .3, 1.1 + t * .3, z + 1.8), .22, .22, 'skwood')
+    draw = 0 if a is None else (1.0 if a == 0 else (.25 if a == 1 else .0))
+    aim = V(1, 0, .05) if a is not None else unit_vec(V(.6, -.25, -.5))
+    hl = V(top[0] + 5.2, -1.0, z - .8) if a is not None else V(top[0] + 2.6 + p['swing'], -U['sw'] * .5, z - 5.4)
+    b_arm(shl, hl, -1)
+    upv = V(0, 0, 1) if a is not None else unit_vec(V(.4, 0, 1))
+    pts = [hl + upv * (t * 6.4) + aim * (2.0 * (1 - t * t)) * (1 + .5 * draw) for t in np.linspace(-1, 1, 11)]
+    bones.chain(m, pts, .42, .3, mat='skwood', joints=False)                                   # thin recurve bow
+    hrp = hl - aim * (2.5 + 4.6 * draw) if a is not None else V(top[0] + 2.0 - p['swing'], U['sw'] * .5, z - 5.6)
+    for e in (pts[0], pts[-1]): seg(m, e, hrp if a is not None and draw > .1 else (pts[0] + pts[-1]) / 2 - aim * .3, .12, .12, 'rag')
+    if a is not None and draw > .1:
+        seg(m, hrp, hrp + aim * 8.4, .2, .2, 'skwood'); m.sphere(tuple(hrp + aim * 8.5), .4, 'rust')
+    b_arm(shr, hrp, 1)
+    b_claw(hrp, aim, .6)
+
+
+def bare_mage(U, p):
+    hz0 = b_legs(U, p, stride=2.6); shl, shr, top, up, fw = b_torso(U, p, hz0); b_head(U, p, top, up, fw, low=.9)
+    m = M[0]; a = p['atk']; z = top[2]
+    # ragged cloth strips only: a torn mantle on the shoulders and a few strips at the hips (no robe)
+    strips([shl + V(-.3, 0, .2), shr + V(-.3, 0, .2)], p, n=3, mat='rag', seed=11, length=4.0, w=.7)
+    strips([V(.3, -1.4, hz0 + .5), V(.3, 1.4, hz0 + .5), V(-.6, 0, hz0 + .6)], p, n=3, mat='rag', seed=12, length=3.4, w=.8)
+    sx, sy = U['staff']
+    if a is None: hand = V(sx - 1.0 + p['swing'] * .4, sy, z - 3.6); lean_ = V(.1, 0, 1)
+    elif a == 0: hand = V(sx - 2.6, sy, z - 1.8); lean_ = V(-.25, 0, 1)
+    elif a == 1: hand = V(sx + 1.2, sy - .4, z - 2.8); lean_ = V(.6, -.1, 1)
+    else: hand = V(sx + .2, sy - .2, z - 3.8); lean_ = V(.3, 0, 1)
+    lean_ = unit_vec(lean_)
+    foot = hand - lean_ * (hand[2] - .4) / lean_[2]; topS = hand + lean_ * 15.5
+    b_arm(shr, hand, 1, d=.46)
+    seg(m, foot, topS, .62, .72, 'skwood')                                                     # thin, tall gnarled staff
+    for t in range(3):
+        ang = t / 3 * TAU; seg(m, topS, topS + V(math.cos(ang) * 1.1, math.sin(ang) * 1.1, 2.0), .36, .18, 'skwood')
+    m.sphere(tuple(topS + V(0, 0, 1.4)), 1.5, 'skorb')                                        # small soul orb in the prongs
+    with m.group(tuple(topS + V(.2, 0, -.9)), rz=0):
+        m.sphere((0, 0, 0), (1.6, 1.4, 1.4), 'pbone')
+        for sg in (-1, 1): m.sphere((.65, sg * .35, 0), .35, 'skeyed')
+    hl = V(top[0] + 3.0 + (2.2 if a == 1 else 0), -U['sw'] * .55, z - (2.8 if a is not None else 5.0))
+    b_arm(shl, hl, -1, d=.46); b_claw(hl, V(1, -.2, .2), .3)
+
+
+def m_rblade(ctx):
+    n = len(ctx['P']); P = ctx['P']
+    g = fbm(P * np.array([2.5, 2.5, .4]), 3, 631); r = sstep(.4, .7, fbm(P * .9, 3, 632))
+    a = mix(col('#3a3b40', n), col('#9a9ca4', n), np.clip(.2 + .8 * g, 0, 1))
+    return mix(a, col('#5b3018', n), r * .7), None, None
+
+
+MATS['rblade'] = m_rblade
+
+BUILDERS = {'warrior': bare_warrior, 'mage': bare_mage, 'archer': bare_archer, 'runner': bare_runner, 'golem': golem,
+            'warrior_r2': warrior, 'mage_r2': mage, 'archer_r2': archer, 'runner_r2': runner}
 
 
 def model(name, mode, i):
@@ -449,7 +679,7 @@ def cell_model(name, c):
     reach = UNITS[name]['r'] * 1.6
     out = rig.collapse(pr, min(k, 2), 7 + (k == 3), reach)
     for q in out:
-        if q.mat in GLOWS and k >= 2: q.mat = 'dbone' if q.mat != 'skeye' else 'void'
+        if q.mat in GLOWS and k >= 2: q.mat = ('dbone' if UNITS[name]['kind'] == 'golem' else 'pbone') if q.mat not in ('skeye', 'skeyed') else 'void'
     if k == 3:
         out = rig.xform(out, np.eye(3), (0, 0, 0), (0, 0, -.6))
     return out

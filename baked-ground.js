@@ -5,7 +5,7 @@
 (function(){
  const B=window.BAKED,GM=B&&B.ground;if(!GM||typeof renderTerrain!=='function'||typeof terr==='undefined')return;
  const bk=window.__baked;if(!bk)return;
- const V='?v='+(B.version||1)+'g7'+(typeof V5_VERSION!=='undefined'?V5_VERSION:'');
+ const V='?v='+(B.version||1)+'g8'+(typeof V5_VERSION!=='undefined'?V5_VERSION:'');
  const TI={};let PA=null,ready=false,want=0,got=0,loadStarted=false;
  function loadAll(){if(loadStarted)return;loadStarted=true;const f=(k,file)=>{want++;const im=new Image();im.decoding='async';im.onload=()=>{TI[k]=im;if(++got===want){ready=true;rerender();}};im.onerror=()=>{console.warn('ground art missing',file);};im.src='assets/baked/'+file+V;};
   for(const n in GM.tiles)if(!/^(snow|slush|ash)$/.test(n))f(n,'ground_'+n+'.webp');f('props','ground_props.webp');}
@@ -19,12 +19,12 @@
  let MK={},stageKey=null,GRS=null,MW8=0,MH8=0;
  // ---------- low-frequency material masks (1 px = 8 world px, bilinear-upscaled when composited) ----------
  function makeMasks(seed){const mw=Math.ceil(WPX/8),mh=Math.ceil(HPX/8);MW8=mw;MH8=mh;const out={};
-  const defs={grass:{s:101,sc:430,lo:.565,hi:.615,sc2:60,amp:.2},mud:{s:201,sc:360,lo:.405,hi:.35,sc2:50,amp:.22,inv:1},frost:{s:301,sc:520,lo:.545,hi:.6,sc2:70,amp:.18}};
+  const defs={grass:{s:101,sc:430,lo:.565,hi:.615,sc2:60,amp:.2},mud:{s:201,sc:360,lo:.405,hi:.35,sc2:50,amp:.22,inv:1},frost:{s:301,sc:520,lo:.5,hi:.66,sc2:70,amp:.24},rime:{s:301,sc:520,lo:.45,hi:.6,sc2:70,amp:.24}};
   const arr={};for(const k in defs)arr[k]=new Float32Array(mw*mh);
   for(let y=0;y<mh;y++)for(let x=0;x<mw;x++){const wx=x*8,wy=y*8,i=y*mw+x;
    for(const k in defs){const d=defs[k];const v=fbm(wx/d.sc,wy/d.sc,seed+d.s)+(fbm(wx/d.sc2,wy/d.sc2,seed+d.s+5)-.5)*d.amp;arr[k][i]=d.inv?sm(d.lo,d.hi,v):sm(d.lo,d.hi,v);}
    // grass wins over mud / frost
-   arr.mud[i]*=1-arr.grass[i]*.85;arr.frost[i]*=1-arr.grass[i]*.9;}
+   arr.mud[i]*=1-arr.grass[i]*.85;arr.frost[i]*=1-arr.grass[i]*.9;arr.rime[i]*=1-arr.grass[i]*.35;}
   for(const k in defs){const c=mkCanvas(mw,mh),g=c.getContext('2d'),im=g.createImageData(mw,mh),a=arr[k];for(let i=0;i<mw*mh;i++){im.data[i*4]=255;im.data[i*4+1]=255;im.data[i*4+2]=255;im.data[i*4+3]=Math.round(a[i]*255);}g.putImageData(im,0,0);out[k]=c;}
   GRS=arr;return out;}
  const gval=(k,x,y)=>{const a=GRS&&GRS[k];if(!a)return 0;const i=Math.min(MH8-1,Math.max(0,y>>3))*MW8+Math.min(MW8-1,Math.max(0,x>>3));return a[i];};
@@ -50,6 +50,8 @@
   // grim pass: deepen the earth before the frost goes on, so frost and snow catch the light against near-black ground
   tg.globalCompositeOperation='multiply';tg.fillStyle='rgb(146,146,156)';tg.fillRect(0,0,WPX,HPX);tg.globalCompositeOperation='source-over';
   layer(TI.frost,masks.frost,8,R()*512|0,R()*512|0,1,1);
+  // round 3: thin rime (cracks, grass blades, crystals) feathers out past the frost patches and over the grass
+  if(TI.rime)layer(TI.rime,masks.rime,8,137,291,.9,1);
   // large soft value variation: shadowed hollows and lighter ridges
   tg.globalCompositeOperation='multiply';
   for(let i=0;i<WPX*HPX/110000;i++){const x=R()*WPX,y=R()*HPX,r=90+R()*260,gr=tg.createRadialGradient(x,y,0,x,y,r);gr.addColorStop(0,'rgba(30,30,38,.42)');gr.addColorStop(1,'rgba(30,30,38,0)');tg.fillStyle=gr;tg.fillRect(x-r,y-r,r*2,r*2);}

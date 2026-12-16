@@ -151,6 +151,7 @@ def staff_tip(u, tier):
 
 def build(u, tier, part, name=None):
     """prims for the tier ('front' over the body, 'back' under it).  The first nproxy prims are invisible occluders."""
+    if u.get('bare'): return build_bare(u, tier, part)
     m = Model('off')
     sz, sw, tz, th, td, hz, hr, ln, hip = (u[x] for x in ('sz', 'sw', 'tz', 'th', 'td', 'hz', 'hr', 'lean', 'hip'))
     k = sw / 4.4 * u['k']                       # size of the pieces follows the shoulder width
@@ -233,6 +234,75 @@ def build(u, tier, part, name=None):
         add(m.cyl, (td * .3, 0, sz - .5), .45 * k ** .5, 2 * sw + 1.0, 'goldb', rot=(90, 0, 0))
         add(m.cone, (ln * .6, 0, sz + t_(1.9)), 2 * hr * 1.9, t_(1.6), .66, 'steel', dy=2 * sw * 1.2)
         if u['helm']: add(m.cyl, (ln, 0, hz + hr * 1.15), 2 * hr * .7, .35, 'goldb', dy=.9 * k ** .5)
+    if u.get('staff'): staff_prims(m, u, tier)
+    return m.prims, nproxy
+
+
+# ------------------------------------------------------------------ round-3 bare skeletons
+# The minion bodies are now bare, thin, hunched skeletons (tools/baker/skeletons.py b_torso / b_head), so their officer
+# layers are rebuilt bony: no breastplate (the ribcage stays readable), small dark pauldrons with gold rims, a thin red
+# sash / loin tabard, a gold circlet on the skull, red capes from the shoulders; mages keep the pronounced staff.
+BARE = {'warrior': (.8, .9), 'mage': (.5, .9), 'archer': (.6, .9), 'runner': (1.7, .82)}   # hunch, leg crouch
+for _n, (_h, _c) in BARE.items():
+    _u = UNITS[_n]; _sw = _u['sw'] * (.85 if _n != 'mage' else 5.0 / 5.0 * .85)
+    _u.update(bare=1, bsw=_sw, btop=_u['sz'] * .97, bh=_h, bpel=_u['hip'] * _c + .3, bhr=_u['hr'] * .47)
+
+
+def build_bare(u, tier, part):
+    m = Model('off')
+    sw, top, h, pel, hr = u['bsw'], u['btop'], u['bh'], u['bpel'], u['bhr']
+    k = sw / 4.4; t_ = lambda x: x * k ** .7
+    up = np.array([h, 0, top - pel]); up = up / np.linalg.norm(up)
+    T = np.array([h, 0, top]); Hc = T + up * 2.0 + np.array([.35, 0, -.2])
+    # thin bony proxy: spine, ribcage barrel, skull, pelvis
+    m.cyl(tuple((T + np.array([0, 0, pel])) / 2), 1.2, top - pel, 'void', shadow=False)
+    m.sphere(tuple(T - up * 3.0 + np.array([.4, 0, 0])), (3.0, 2 * sw * .9, 5.6), 'void', shadow=False)
+    m.sphere(tuple(Hc), (2 * hr * 1.05,) * 3, 'void', shadow=False)
+    m.sphere((0, 0, pel + .3), (2.0, 3.6, 1.5), 'void', shadow=False)
+    nproxy = len(m.prims)
+
+    def add(f, *a, **kw): kw['shadow'] = False; return f(*a, **kw)
+    if part in ('back', 'both'):
+        cu = dict(u, sw=sw * .9, sz=top - .2, td=1.6, rb=0, robe=0)
+        cape(m, cu, tier)
+    if part == 'back':
+        for p in m.prims[nproxy:]: p.shadow = False
+        return m.prims, nproxy
+    shl = T + np.array([-.1, -sw, -.1]); shr = T + np.array([-.1, sw, -.1])
+    def pauldron(sh, s, big):
+        c = sh + np.array([0, s * .5, .4])
+        add(m.sphere, tuple(c), (3.0 * big, 3.2 * big, 1.5 * big), 'steel')
+        add(m.cyl, tuple(c + np.array([0, s * .2, -.5 * big])), 3.1 * big, .3, 'goldb', dy=3.3 * big)
+        if tier >= 5: add(m.pyramid, tuple(c + np.array([0, s * .4, 1.2 * big])), (1.0, 1.0, 2.0 * big), 'steel')
+    # tier 1: one pauldron (left), thin red sash across the ribs with a gold clasp
+    pauldron(shl, -1, 1.0 + .08 * tier)
+    if tier >= 2: pauldron(shr, 1, 1.0 + .08 * tier)
+    a = shl + np.array([.9, .6, -.4]); b = np.array([.9 + h * .3, sw * .7, pel + 1.4])
+    v = b - a; Lh, th, ph = _frame(v)
+    add(m.box, tuple((a + b) / 2), (.45, .95, Lh), 'cape', rot=(0, th, ph))
+    add(m.sphere, tuple(a + v * .12 + np.array([.3, 0, 0])), .55, 'goldb')
+    # belt cord + narrow red loin tabard (longer with rank), gold hem from tier 5
+    add(m.cyl, (0, 0, pel + .9), 4.0, .5, 'belt', dy=6.0)
+    if not u.get('staff'):
+        zt = pel + .7; zb = max(.8, pel - (2.2 if tier < 4 else 3.6))
+        add(m.box, (1.9, 0, (zt + zb) / 2), (.45, 1.9, zt - zb), 'cape', rot=(0, 4, 0))
+        if tier >= 5: add(m.box, (2.0, 0, zb + .15), (.35, 2.1, .3), 'goldb', rot=(0, 4, 0))
+    else:   # mage: thin red mantle collar
+        add(m.cone, tuple(T + np.array([.2, 0, .1])), 2 * sw * .75, .9, .8, 'cape', dy=2 * sw * 1.1)
+        zt = pel + .7; zb = max(.8, pel - 3.0)
+        add(m.box, (1.9, 0, (zt + zb) / 2), (.45, 1.6, zt - zb), 'cape', rot=(0, 4, 0))
+    # tier 3+: gold circlet on the bare skull (trim only), points from tier 6
+    if tier >= 3:
+        cz = Hc + np.array([-.1, 0, hr * .35])
+        for i in range(10):
+            an = i * math.pi / 5
+            add(m.sphere, tuple(cz + np.array([hr * 1.02 * math.cos(an), hr * 1.02 * math.sin(an), 0])), .32 + .03 * tier, 'goldb')
+        if tier >= 6:
+            for an in (-.6, 0, .6): add(m.pyramid, tuple(cz + np.array([hr * math.cos(an), hr * math.sin(an), .6])), (.6, .6, 1.3), 'goldb')
+    if tier >= 4:   # short red plume of rag from the back of the skull
+        add(m.box, tuple(Hc + np.array([-hr * 1.1, 0, -.2])), (.5, 1.2, 2.6), 'cape', rot=(0, -35, 0))
+    if tier >= 6:   # gold medallion on the sash
+        add(m.cyl, tuple(a + v * .45 + np.array([.4, 0, 0])), 1.0, .3, 'goldb', rot=(0, 90, 0))
     if u.get('staff'): staff_prims(m, u, tier)
     return m.prims, nproxy
 

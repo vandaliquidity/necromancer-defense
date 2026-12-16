@@ -20,7 +20,7 @@
     if (!api.on || !window.OFFICER_ART || !OFFICER_ART[name]) return null;
     let s = SHEETS[name]; if (s) return s.ready ? s : null;
     s = SHEETS[name] = { m: OFFICER_ART[name], ready: false, img: new Image() };
-    s.img.onload = () => { s.ready = true; }; s.img.src = 'assets/officers/' + name + '.webp?v=' + (window.V588_VERSION || '5.8.8');
+    s.img.onload = () => { s.ready = true; }; s.img.src = 'assets/officers/' + name + '.webp?v=' + (window.V588_VERSION || '5.8.8') + 'g3';
     return null;
   }
   const covered = new Set(['warrior', 'mage', 'archer', 'runner', 'colossus']);

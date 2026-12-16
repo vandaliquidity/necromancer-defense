@@ -68,22 +68,23 @@
   // ------------------------------------------------------------------ 4. Act II ground: snow, churned mud and ash instead of flat grey
   const GM2 = window.BAKED && BAKED.ground, A2T = {}; let a2want = 0, a2got = 0, a2start = false;
   function a2load() { if (a2start || !GM2) return; a2start = true;
-    for (const n of ['snow', 'slush', 'ash']) { if (!GM2.tiles[n]) continue; a2want++; const im = new Image(); im.decoding = 'async';
-      im.onload = () => { A2T[n] = im; if (++a2got === a2want) a2redo(); }; im.onerror = () => console.warn('act2 ground missing', n); im.src = 'assets/baked/ground_' + n + '.webp?v=g2'; } }
+    for (const n of ['snow', 'slush', 'ash', 'rime']) { if (!GM2.tiles[n]) continue; a2want++; const im = new Image(); im.decoding = 'async';
+      im.onload = () => { A2T[n] = im; if (++a2got === a2want) a2redo(); }; im.onerror = () => console.warn('act2 ground missing', n); im.src = 'assets/baked/ground_' + n + '.webp?v=g3'; } }
   const a2on = () => G9.grade && !/[?&]ground=0/.test(q) && typeof ACT2 !== 'undefined' && ACT2 && typeof G !== 'undefined' && G.campaignTerrain;
   function a2redo() { try { if (a2on() && (G.mode === 'play' || G.mode === 'paused')) withSeed((G.mseed || 0), () => renderTerrain()); } catch (e) { console.warn('act2 ground', e); } }
   function a2paint() {
     if (!(A2T.snow && A2T.slush && A2T.ash)) return false;
     const t0 = performance.now(), mw = Math.ceil(WPX / 8), mh = Math.ceil(HPX / 8), sd = (G.mseed || 0) ^ 0x2a2;
     const mk = () => { const c = mkCanvas(mw, mh); return [c, c.getContext('2d'), null]; };
-    const L = { snow: mk(), slush: mk(), ash: mk() };
+    const L = { snow: mk(), slush: mk(), ash: mk(), rime: mk() };
     for (const k in L) L[k][2] = L[k][1].createImageData(mw, mh);
     const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) { const wx = x * 8, wy = y * 8, i = (y * mw + x) * 4;
-      const sn = sm(.40, .50, fbm(wx / 520, wy / 520, sd + 1) + (fbm(wx / 70, wy / 70, sd + 2) - .5) * .22);
-      const mu = sm(.56, .64, fbm(wx / 300, wy / 300, sd + 3) + (fbm(wx / 50, wy / 50, sd + 4) - .5) * .25) * (1 - sn * .5);
-      const as = sm(.6, .67, fbm(wx / 380, wy / 380, sd + 5) + (fbm(wx / 60, wy / 60, sd + 6) - .5) * .2) * (1 - sn * .8);
-      L.snow[2].data[i + 3] = sn * 235; L.slush[2].data[i + 3] = mu * 225; L.ash[2].data[i + 3] = as * 215;
+      const sv = fbm(wx / 520, wy / 520, sd + 1) + (fbm(wx / 70, wy / 70, sd + 2) - .5) * .22 + (fbm(wx / 26, wy / 26, sd + 7) - .5) * .1;
+      const sn = sm(.35, .53, sv), ri = sm(.26, .44, sv);   // round 3: wider, feathered snow edge + thin rime reaching past it
+      const mu = sm(.52, .68, fbm(wx / 300, wy / 300, sd + 3) + (fbm(wx / 50, wy / 50, sd + 4) - .5) * .25) * (1 - sn * .5);
+      const as = sm(.56, .73, fbm(wx / 380, wy / 380, sd + 5) + (fbm(wx / 60, wy / 60, sd + 6) - .5) * .2) * (1 - sn * .8);
+      L.snow[2].data[i + 3] = sn * 235; L.rime[2].data[i + 3] = ri * 230; L.slush[2].data[i + 3] = mu * 225; L.ash[2].data[i + 3] = as * 215;
       for (const k in L) { L[k][2].data[i] = L[k][2].data[i + 1] = L[k][2].data[i + 2] = 255; } }
     for (const k in L) L[k][1].putImageData(L[k][2], 0, 0);
     const CH = 1024, cc = mkCanvas(CH, CH), c = cc.getContext('2d');
@@ -94,7 +95,7 @@
         c.globalCompositeOperation = 'destination-in'; c.imageSmoothingEnabled = true; c.drawImage(mask, cx / 8, cy / 8, w / 8 + 1, h / 8 + 1, 0, 0, w + 8, h + 8);
         tg.drawImage(cc, 0, 0, w, h, cx, cy, w, h); } };
     tg.save(); tg.setTransform(1, 0, 0, 1, 0, 0); tg.globalAlpha = 1; tg.globalCompositeOperation = 'source-over';
-    layer(A2T.ash, L.ash[0], 1); layer(A2T.slush, L.slush[0], 1.1); layer(A2T.snow, L.snow[0], 1);
+    layer(A2T.ash, L.ash[0], 1); layer(A2T.slush, L.slush[0], 1.1); if (A2T.rime) layer(A2T.rime, L.rime[0], 1); layer(A2T.snow, L.snow[0], 1);
     tg.restore();
     try { miniTerr.getContext('2d').drawImage(terr, 0, 0, 240, 182); } catch (e) {}
     G9.stats.a2ground = performance.now() - t0; return true;
