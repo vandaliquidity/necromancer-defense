@@ -27,6 +27,12 @@
           const W = d.w * d.cols, H = d.h * d.rows, c = mkCanvas(W, H), g = c.getContext('2d');
           if (W !== im.width) { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; }
           g.drawImage(im, 0, 0, W, H);
+          // round 4: the moonlight grade (desaturate + cool soft-light + cool multiply) turned the bone grey-blue; pre-warm the
+          // sheets once at load (multiply by a warm ivory, alpha restored) so the bone still reads warm ivory after the grade
+          // (composited over black first so the soft baked shadows stay dark instead of taking the fill colour)
+          if (G9.grade) { g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+            g.globalCompositeOperation = 'multiply'; g.fillStyle = (G9.tone && G9.tone.boneWarm) || 'rgb(255,238,208)'; g.fillRect(0, 0, W, H);
+            g.globalCompositeOperation = 'destination-in'; g.drawImage(im, 0, 0, W, H); g.globalCompositeOperation = 'source-over'; }
           const fx = d.w / m.w, fy = d.h / m.h, n = d.cols * d.rows, o = new Array(n), B = m.bb;
           for (let i = 0; i < n; i++) { const j = 2 + i * 4; if (B[j] < 0) { o[i] = null; continue; }
             const x0 = Math.floor(B[j] * fx), y0 = Math.floor(B[j + 1] * fy); o[i] = [x0, y0, Math.min(d.w, Math.ceil((B[j] + B[j + 2]) * fx)) - x0, Math.min(d.h, Math.ceil((B[j + 1] + B[j + 3]) * fy)) - y0]; }

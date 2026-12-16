@@ -47,8 +47,8 @@
   // soil variants: lighter dry dust patches reuse the lane tile at low alpha, offset so they do not line up
   layer(TI.grass,masks.grass,8,R()*1024|0,R()*1024|0,1,1);
   layer(TI.mud,masks.mud,8,R()*512|0,R()*512|0,1,1.15);
-  // grim pass: deepen the earth before the frost goes on, so frost and snow catch the light against near-black ground
-  tg.globalCompositeOperation='multiply';tg.fillStyle='rgb(146,146,156)';tg.fillRect(0,0,WPX,HPX);tg.globalCompositeOperation='source-over';
+  // grim pass (round 4: a touch lighter toward moonlit mid-tones): deepen the earth before the frost goes on, so frost and snow catch the light against near-black ground
+  tg.globalCompositeOperation='multiply';tg.fillStyle='rgb(158,158,168)';tg.fillRect(0,0,WPX,HPX);tg.globalCompositeOperation='source-over';
   layer(TI.frost,masks.frost,8,R()*512|0,R()*512|0,1,1);
   // round 3: thin rime (cracks, grass blades, crystals) feathers out past the frost patches and over the grass
   if(TI.rime)layer(TI.rime,masks.rime,8,137,291,.9,1);
